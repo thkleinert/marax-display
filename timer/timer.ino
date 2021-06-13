@@ -31,6 +31,8 @@ const byte numChars = 32;
 char receivedChars[numChars];
 static byte ndx = 0;
 char rc;
+// shot count
+long shotCount = 0;
 
 // credentials for WiFi and Influx
 const char* ssid = "***REMOVED***";
@@ -75,6 +77,14 @@ void setup() {
     Serial.println("Logged into influxdb.");  
   } else {
     Serial.println("Influxdb login failed.");
+  }
+
+  // read last shot count
+  String query = "from(bucket:\"home\") |> range(start: -336h) |> filter(fn:(r) => r._measurement == \"sensor\" and r._field == \"shotCount\") |> last()";
+  FluxQueryResult result = influx_client.query(query);
+  while (result.next()) {
+    // Get converted value for flux result column '_value' where there is RSSI value
+    shotCount = result.getValueByName("_value").getLong();
   }
 
   // update the display and InflxuDB as timed events
@@ -160,6 +170,11 @@ void detectChanges() {
       pumpStoppedTime = millis();
       display.invertDisplay(false); // not sure if (or why) this is needed
       Serial.println("Pump stopped.");
+      Serial.println("Pump ran for " +  String(prevTimerCount) + " seconds");
+      if (timerCount >= 20) {
+        shotCount += 1;
+        Serial.println("Shot count is " + String(shotCount));
+      }
     }
   } else {
     // keep this time at zero such that it does not interfere with the check if the pump is really off
@@ -183,7 +198,7 @@ String getTimer() {
   if (pumpRunning) {
     timerCount = (millis() - pumpStartedTime) / 1000;
     // if the timer runs long enough, store the timer
-    if (timerCount > 15) {
+    if (timerCount > 20) {
       prevTimerCount = timerCount;
     }
   } else {
@@ -283,6 +298,10 @@ void updateDisplay(bool charsValid) {
       display.print((char)247);
       display.print("C");
     }
+    // draw shot count
+    display.setCursor(80, 56);
+    display.setTextSize(1);
+    display.print("Shots:" + String(shotCount));
     display.display(); // make changes effective
   }
 }
@@ -321,6 +340,8 @@ void updateInflux() {
     pump = 1;
   }
   sensor.addField("pump", pump);
+
+  sensor.addField("shotCount", shotCount);
 
   // write point to buffer
   if (!influx_client.writePoint(sensor)) {
