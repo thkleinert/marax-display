@@ -299,9 +299,9 @@ void updateDisplay(bool charsValid) {
       display.print("C");
     }
     // draw shot count
-    display.setCursor(80, 56);
+    display.setCursor(78, 56);
     display.setTextSize(1);
-    display.print("Shots:" + String(shotCount));
+    display.print(String(shotCount) + " shots");
     display.display(); // make changes effective
   }
 }
