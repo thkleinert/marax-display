@@ -5,7 +5,7 @@
 
 #include <Adafruit_SSD1306.h>
 #include <Adafruit_GFX.h>
-#include <ESP8266WiFi.h> 
+#include <ESP8266WiFi.h>
 #include <Timer.h>
 #include <Wire.h>
 #include <SoftwareSerial.h> // to allow serial communication on other digital pins
@@ -52,7 +52,7 @@ Point sensor("sensor");
 
 void setup() {
 
-  // set speeds of serial communication 
+  // set speeds of serial communication
   Serial.begin(9600); // built-in serial communication that also goes to the USB
   machineSerial.begin(9600); // software serial to communicate with the machine (MaraX)
 
@@ -74,7 +74,7 @@ void setup() {
   influx_client.setConnectionParamsV1(influxdb_url, influxdb_name, influxdb_user, influxdb_pw);
   influx_client.setWriteOptions(WriteOptions().batchSize(5));
   if (influxConnected) {
-    Serial.println("Logged into influxdb.");  
+    Serial.println("Logged into influxdb.");
   } else {
     Serial.println("Influxdb login failed.");
   }
@@ -143,20 +143,20 @@ void getMachineOutput() {
   }
 }
 
-/* 
+/*
  *  Detect any changes in the state of the machine
  */
 void detectChanges() {
   digitalWrite(LED_BUILTIN, digitalRead(PUMP_PIN));
 
-  // pump not running but pin indicates that it is running  
+  // pump not running but pin indicates that it is running
   if (!pumpRunning && !digitalRead(PUMP_PIN)) {
     pumpStartedTime = millis();
     pumpRunning = true;
     displayOn = true; // also wake up the display
     Serial.println("Pump started.");
   }
-  
+
   // pump running but pin indicates that it is not running
   if (pumpRunning && digitalRead(PUMP_PIN)) {
     // set pumpPausedTime
@@ -181,7 +181,7 @@ void detectChanges() {
     pumpPausedTime = 0;
   }
 
-  // if pump is off long enough switch display off 
+  // if pump is off long enough switch display off
   if (!pumpRunning && displayOn && pumpStoppedTime >= 0 && (millis() - pumpStoppedTime > 1000 * 60 * displayAutoOffTime)) {
     pumpStoppedTime = 0; // not sure if this is required
     displayOn = false;
@@ -211,7 +211,7 @@ String getTimer() {
   // 0 left-pads the number with zeros instead of spaces
   // 2 is the width
   // u = unsigned decimal integer
-  sprintf( outMin, "%02u", timerCount); 
+  sprintf( outMin, "%02u", timerCount);
   return outMin;
 }
 
@@ -224,7 +224,7 @@ void updateDisplayAndInflux() {
   }
   // update the display if the bool indicates that it should be on
   if (displayOn) {
-    updateDisplay(charsValid);  
+    updateDisplay(charsValid);
   } else {
     // clear display
     display.clearDisplay();
@@ -237,7 +237,7 @@ void updateDisplayAndInflux() {
     lastWriteToInfluxTime = millis();
   }
 }
-  
+
 void updateDisplay(bool charsValid) {
   // if pump is running, update the timer
   display.clearDisplay(); // clear the buffer, no immediate effect
@@ -310,7 +310,7 @@ void updateDisplay(bool charsValid) {
  * Write data to influx buffer
  */
 void updateInflux() {
-  
+
   sensor.clearFields();
 
   // mode: coffee or vapor/steam
@@ -347,5 +347,5 @@ void updateInflux() {
   if (!influx_client.writePoint(sensor)) {
     Serial.print("InfluxDB write failed: ");
     Serial.println(influx_client.getLastErrorMessage());
-  }  
-}  
+  }
+}
