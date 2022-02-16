@@ -1,8 +1,13 @@
 // define pins
-#define D5 (14) // serial output of the machine
-#define D6 (12) // serial output of the machine
+#define RX (14) // RX serial output of the machine
+#define TX (12) // 12 TX serial output of the machine
 #define PUMP_PIN (13) // reed switch
+#define SDA (4) // SDA of the display
+#define SCL (0) // SCL of the display
+// #define TRIG (2) // trig pin of the ultrasonic sensor
+// #define ECHO (5) // echo pin of the ultrasonic sensor
 
+// include headers
 #include <Adafruit_SSD1306.h>
 #include <Adafruit_GFX.h>
 #include <ESP8266WiFi.h>
@@ -33,6 +38,12 @@ static byte ndx = 0;
 char rc;
 // shot count
 long shotCount = 0;
+// water level
+// long ultrasonicTime = 1;
+// float ultrasonicDistance = 0;
+// float tank_height = 24.00; // cm
+// float sound_velocity = 0.034;
+// float fill_level = 0.00;
 
 // credentials for WiFi and Influx
 const char* ssid = "***REMOVED***";
@@ -44,7 +55,7 @@ const char* influxdb_pw = "***REMOVED***";
 
 // init display, serial, and timer
 Adafruit_SSD1306 display(128, 64, &Wire, -1); // display
-SoftwareSerial machineSerial(D5, D6); // machine serial output
+SoftwareSerial machineSerial(RX, TX); // machine serial output
 Timer t; // timer
 // init influx and add a global data point
 InfluxDBClient influx_client(influxdb_url, influxdb_name);
@@ -56,9 +67,21 @@ void setup() {
   Serial.begin(9600); // built-in serial communication that also goes to the USB
   machineSerial.begin(9600); // software serial to communicate with the machine (MaraX)
 
+  // set pin modes
   pinMode(PUMP_PIN, INPUT_PULLUP); // set the pump_pin
-  pinMode(LED_BUILTIN, OUTPUT); // not sure what this is doing
-  digitalWrite(LED_BUILTIN, HIGH); // not sure what this is doing
+  // pinMode(LED_BUILTIN, OUTPUT); // not sure what this is doing
+  // digitalWrite(LED_BUILTIN, HIGH); // not sure what this is doing
+  // pinMode(TRIG, OUTPUT); // sets the trigger pin as an Output
+  // pinMode(ECHO, INPUT); // sets the echo pin as an Input
+
+  // set pins of the display
+  Wire.pins(SDA, SCL);
+
+  // setup the display
+  display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+  display.clearDisplay();
+  display.setTextColor(WHITE);
+  display.display();  
 
   // connect to Wifi
   Serial.println(String("Connect to: ") + String(ssid));
@@ -93,11 +116,6 @@ void setup() {
   // fill the receivedChars array with 0's
   memset(receivedChars, 0, numChars);
 
-  // setup the display
-  display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
-  display.clearDisplay();
-  display.setTextColor(WHITE);
-  display.display();
   // I guess this .write(0x11) requests the machine to output
   machineSerial.write(0x11);
 }
@@ -106,6 +124,7 @@ void loop() {
   t.update();
   detectChanges();
   getMachineOutput();
+  // getWaterLevel();
 }
 
 /*
@@ -215,6 +234,25 @@ String getTimer() {
   return outMin;
 }
 
+/*
+ * Get the water level.
+ */
+//void getWaterLevel() {
+//  // Clear the pin
+//  digitalWrite(TRIG, LOW);
+//  delayMicroseconds(2);
+//  digitalWrite(TRIG, HIGH);
+//  delayMicroseconds(10);
+//  digitalWrite(TRIG, LOW);
+//
+//  ultrasonicTime = pulseIn(ECHO, HIGH);
+//  ultrasonicDistance = (ultrasonicTime / 2) * sound_velocity;
+//  float new_fill_level = (1 - (ultrasonicDistance / tank_height)) * 100;
+//  if (abs(new_fill_level - fill_level) > 0.9) {
+//    fill_level = new_fill_level;
+//  }
+//}
+
 void updateDisplayAndInflux() {
 
   // check if chars are valid
@@ -266,12 +304,19 @@ void updateDisplay(bool charsValid) {
         display.print("X");
       }
     }
+    
     // draw circle (filled circle) if heating is off (on)
     if (String(receivedChars[23]) == "1") {
       display.fillCircle(45, 7, 6, SSD1306_WHITE);
     } else if (String(receivedChars[23]) == "0") {
       display.drawCircle(45, 7, 6, SSD1306_WHITE);
     }
+    
+    // draw water level
+//    display.setTextSize(1);
+//    display.setCursor(78, 1);
+//    display.print(" " + String(int(fill_level)) + "%");
+    
     // draw temperature
     if (receivedChars[14] && receivedChars[15] && receivedChars[16]) {
       display.setTextSize(3);
@@ -301,7 +346,7 @@ void updateDisplay(bool charsValid) {
     // draw shot count
     display.setCursor(78, 56);
     display.setTextSize(1);
-    display.print(String(shotCount) + " shots");
+    display.print(" # " + String(shotCount));
     display.display(); // make changes effective
   }
 }
