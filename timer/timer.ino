@@ -37,7 +37,7 @@ char receivedChars[numChars];
 static byte ndx = 0;
 char rc;
 // shot count
-long shotCount = 0;
+long shotCount = 697;
 // water level
 // long ultrasonicTime = 1;
 // float ultrasonicDistance = 0;
@@ -81,7 +81,7 @@ void setup() {
   display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
   display.clearDisplay();
   display.setTextColor(WHITE);
-  display.display();  
+  display.display();
 
   // connect to Wifi
   Serial.println(String("Connect to: ") + String(ssid));
@@ -304,19 +304,19 @@ void updateDisplay(bool charsValid) {
         display.print("X");
       }
     }
-    
+
     // draw circle (filled circle) if heating is off (on)
     if (String(receivedChars[23]) == "1") {
       display.fillCircle(45, 7, 6, SSD1306_WHITE);
     } else if (String(receivedChars[23]) == "0") {
       display.drawCircle(45, 7, 6, SSD1306_WHITE);
     }
-    
+
     // draw water level
 //    display.setTextSize(1);
 //    display.setCursor(78, 1);
 //    display.print(" " + String(int(fill_level)) + "%");
-    
+
     // draw temperature
     if (receivedChars[14] && receivedChars[15] && receivedChars[16]) {
       display.setTextSize(3);
