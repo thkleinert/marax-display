@@ -8,13 +8,13 @@
 // #define ECHO (5) // echo pin of the ultrasonic sensor
 
 // include headers
-#include <Adafruit_SSD1306.h>
-#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h> // install via Arduino Library Manager
+#include <Adafruit_GFX.h> // install via Arduino Library Manager
 #include <ESP8266WiFi.h>
-#include <Timer.h>
+#include <Timer.h> // https://github.com/JChristensen/Timer
 #include <Wire.h>
 #include <SoftwareSerial.h> // to allow serial communication on other digital pins
-#include <InfluxDbClient.h>
+#include <InfluxDbClient.h> https://github.com/tobiasschuerg/InfluxDB-Client-for-Arduino#basic-code-for-influxdb-1
 
 // set some globals
 /// displays
@@ -37,7 +37,7 @@ char receivedChars[numChars];
 static byte ndx = 0;
 char rc;
 // shot count
-long shotCount = 0;
+long shotCount = 697;
 // water level
 // long ultrasonicTime = 1;
 // float ultrasonicDistance = 0;
@@ -81,7 +81,7 @@ void setup() {
   display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
   display.clearDisplay();
   display.setTextColor(WHITE);
-  display.display();  
+  display.display();
 
   // connect to Wifi
   Serial.println(String("Connect to: ") + String(ssid));
@@ -103,8 +103,13 @@ void setup() {
   }
 
   // read last shot count
-  String query = "from(bucket:\"home\") |> range(start: -336h) |> filter(fn:(r) => r._measurement == \"sensor\" and r._field == \"shotCount\") |> last()";
+  String query = "from(bucket:\"home\") |> range(start: -168) |> filter(fn:(r) => r._measurement == \"sensor\" and r._field == \"shotCount\") |> last()";
   FluxQueryResult result = influx_client.query(query);
+  // Check if there was an error
+  if(result.getError() != "") {
+    Serial.print("Query result error: ");
+    Serial.println(result.getError());
+  }
   while (result.next()) {
     // Get converted value for flux result column '_value' where there is RSSI value
     shotCount = result.getValueByName("_value").getLong();
@@ -304,19 +309,19 @@ void updateDisplay(bool charsValid) {
         display.print("X");
       }
     }
-    
+
     // draw circle (filled circle) if heating is off (on)
     if (String(receivedChars[23]) == "1") {
       display.fillCircle(45, 7, 6, SSD1306_WHITE);
     } else if (String(receivedChars[23]) == "0") {
       display.drawCircle(45, 7, 6, SSD1306_WHITE);
     }
-    
+
     // draw water level
 //    display.setTextSize(1);
 //    display.setCursor(78, 1);
 //    display.print(" " + String(int(fill_level)) + "%");
-    
+
     // draw temperature
     if (receivedChars[14] && receivedChars[15] && receivedChars[16]) {
       display.setTextSize(3);
