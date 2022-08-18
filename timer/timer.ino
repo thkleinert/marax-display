@@ -14,7 +14,7 @@
 #include <Timer.h> // https://github.com/JChristensen/Timer
 #include <Wire.h>
 #include <SoftwareSerial.h> // to allow serial communication on other digital pins
-#include <InfluxDbClient.h> https://github.com/tobiasschuerg/InfluxDB-Client-for-Arduino#basic-code-for-influxdb-1
+#include <InfluxDbClient.h>  // https://github.com/tobiasschuerg/InfluxDB-Client-for-Arduino#basic-code-for-influxdb-1
 
 // set some globals
 /// displays
