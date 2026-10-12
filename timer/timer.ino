@@ -6,13 +6,22 @@ const uint8_t PIN_OLED_SDA = 4;    // [D2]
 const uint8_t PIN_OLED_SCL = 0;    // [D3]
 
 // settings
-const unsigned long DISPLAY_TIMEOUT = 20UL * 60 * 1000;  // ms without pump activity until the display turns off
-const unsigned long DISPLAY_INTERVAL = 100;              // ms between display refreshes
-const unsigned long PUMP_STOP_DELAY = 500;               // ms the reed switch has to be open before the pump counts as stopped
-const unsigned long MACHINE_TIMEOUT = 5000;              // ms without serial data until the output is requested again
-const unsigned long MIN_SHOT_SECONDS = 20;               // shorter pump runs are flushes, not shots
-const uint32_t INITIAL_SHOT_COUNT = 5432;                // used only if no shot count is stored on the ESP yet
-const char *HOSTNAME = "marax-timer";                    // network name for OTA updates
+const unsigned long SCREENSAVER_TIMEOUT = 15UL * 60 * 1000; // ms without pump activity until the screensaver starts
+const unsigned long SCREENSAVER_STEP_INTERVAL = 500;        // ms between screensaver movements
+const unsigned long DISPLAY_INTERVAL = 100;                 // ms between display refreshes
+const unsigned long PUMP_STOP_DELAY = 500;                  // ms the reed switch has to be open before the pump counts as stopped
+const unsigned long MACHINE_TIMEOUT = 5000;                 // ms without serial data until the output is requested again
+const unsigned long MIN_SHOT_SECONDS = 20;                  // shorter pump runs are flushes, not shots
+const unsigned long TARGET_SHOT_MIN = 25;                   // s, start of the target zone on the brew progress bar
+const unsigned long TARGET_SHOT_MAX = 35;                   // s, end of the target zone
+const unsigned long PROGRESS_BAR_SECONDS = 40;              // s, a full progress bar
+const int BREW_TEMP_MIN = 91;                               // °C, hx temperature range in which the machine can be ready
+const int BREW_TEMP_MAX = 96;                               // °C
+const unsigned long TREND_SAMPLE_INTERVAL = 5000;           // ms between hx temperature samples
+const uint8_t TREND_SAMPLES = 13;                           // samples kept, 13 * 5 s covers the last 60 s
+const int TREND_THRESHOLD = 2;                              // °C change over 60 s that counts as rising or falling
+const uint32_t INITIAL_SHOT_COUNT = 5432;                   // used only if no shot count is stored on the ESP yet
+const char *HOSTNAME = "marax-timer";                       // network name for OTA updates
 
 #include <Adafruit_SSD1306.h> // install via Arduino Library Manager
 #include <ArduinoOTA.h>
@@ -42,8 +51,13 @@ unsigned long pumpLastActiveTime = 0;
 unsigned long lastShotSeconds = 0;
 uint32_t shotCount = 0;
 
-// display state
-bool displayOn = true;
+// hx temperature history for the trend, a ring buffer
+int hxHistory[TREND_SAMPLES];
+uint8_t hxHistoryCount = 0;
+uint8_t hxHistoryNext = 0;
+
+enum MachineStatus { NO_DATA, HEATING, COOLING, READY };
+
 unsigned long lastDisplayUpdateTime = 0;
 
 // shot count persisted in the ESP's flash (EEPROM emulation)
@@ -81,7 +95,7 @@ void loop() {
   handleOta();
   readMachineSerial();
   updatePump();
-  updateDisplayTimeout();
+  recordHxTemp();
 
   if (millis() - lastDisplayUpdateTime >= DISPLAY_INTERVAL) {
     lastDisplayUpdateTime = millis();
@@ -125,7 +139,6 @@ void setupOta() {
   ArduinoOTA.setHostname(HOSTNAME);
   ArduinoOTA.setPassword(OTA_PASSWORD);
   ArduinoOTA.onStart([]() {
-    setDisplayOn(true);
     display.clearDisplay();
     display.setTextSize(2);
     display.setCursor(1, 24);
@@ -205,7 +218,6 @@ void updatePump() {
     if (!pumpRunning) {
       pumpRunning = true;
       pumpStartTime = now;
-      setDisplayOn(true);
       Serial.println("Pump started.");
     }
   } else if (pumpRunning && now - pumpLastActiveTime > PUMP_STOP_DELAY) {
@@ -221,87 +233,163 @@ void updatePump() {
   }
 }
 
+
+/*
+ * Hx temperature trend and machine status
+ */
+void recordHxTemp() {
+  static unsigned long lastSampleTime = 0;
+  if (!machineDataValid) {
+    hxHistoryCount = 0;
+    return;
+  }
+  if (hxHistoryCount > 0 && millis() - lastSampleTime < TREND_SAMPLE_INTERVAL) {
+    return;
+  }
+  lastSampleTime = millis();
+  hxHistory[hxHistoryNext] = machine.hxTemp;
+  hxHistoryNext = (hxHistoryNext + 1) % TREND_SAMPLES;
+  if (hxHistoryCount < TREND_SAMPLES) {
+    hxHistoryCount++;
+  }
+}
+
+// change of the hx temperature over the last 60 s, false until 60 s of data are available
+bool getHxTrend(int &delta) {
+  if (hxHistoryCount < TREND_SAMPLES) {
+    return false;
+  }
+  // once the buffer is full, the next slot holds the oldest sample
+  delta = machine.hxTemp - hxHistory[hxHistoryNext];
+  return true;
+}
+
+// after switching on, the hx temperature overshoots to over 100 °C and then settles in the brew range,
+// so the machine is only ready once the temperature is in range and no longer rising
+MachineStatus getMachineStatus() {
+  if (!machineDataValid) {
+    return NO_DATA;
+  }
+  int delta;
+  bool rising = !getHxTrend(delta) || delta >= TREND_THRESHOLD;
+  if (machine.hxTemp < BREW_TEMP_MIN || rising) {
+    return HEATING;
+  }
+  if (machine.hxTemp > BREW_TEMP_MAX) {
+    return COOLING;
+  }
+  return READY;
+}
+
+const char *getStatusText(MachineStatus status) {
+  switch (status) {
+    case READY: return "READY";
+    case HEATING: return "HEATING";
+    case COOLING: return "COOLING";
+    default: return "NO DATA";
+  }
+}
+
 /*
  * Display
  */
-void setDisplayOn(bool on) {
-  if (on == displayOn) {
-    return;
-  }
-  displayOn = on;
-  display.ssd1306_command(on ? SSD1306_DISPLAYON : SSD1306_DISPLAYOFF);
-  Serial.println(on ? "Switch on display." : "Switch off display.");
-}
-
-void updateDisplayTimeout() {
-  if (displayOn && !pumpRunning && millis() - pumpLastActiveTime > DISPLAY_TIMEOUT) {
-    setDisplayOn(false);
-  }
-}
-
 void updateDisplay() {
-  if (!displayOn) {
-    return;
-  }
   display.clearDisplay();
   if (pumpRunning) {
-    drawRunningScreen();
+    drawBrewScreen();
+  } else if (millis() - pumpLastActiveTime > SCREENSAVER_TIMEOUT) {
+    drawScreensaver();
   } else {
     drawIdleScreen();
   }
   display.display();
 }
 
-// big timer while the pump runs
-void drawRunningScreen() {
-  unsigned long seconds = (millis() - pumpStartTime) / 1000;
-  display.setTextSize(7);
-  display.setCursor(25, 8);
-  display.printf("%02lu", min(seconds, 99UL));
+// big timer and a progress bar with the target zone while the pump runs
+void drawBrewScreen() {
+  unsigned long elapsed = millis() - pumpStartTime;
+  display.setTextSize(6);
+  display.setCursor(31, 0);
+  display.printf("%02lu", min(elapsed / 1000, 99UL));
+
+  const int16_t barX = 2, barWidth = 124;
+  display.drawRect(0, 52, 128, 12, SSD1306_WHITE);
+  display.fillRect(barX, 54, min(elapsed, PROGRESS_BAR_SECONDS * 1000) * barWidth / (PROGRESS_BAR_SECONDS * 1000), 8, SSD1306_WHITE);
+  // target zone markers, inverted so they stay visible on the filled bar
+  for (unsigned long seconds : {TARGET_SHOT_MIN, TARGET_SHOT_MAX}) {
+    int16_t x = barX + seconds * barWidth / PROGRESS_BAR_SECONDS;
+    display.drawFastVLine(x, 46, 5, SSD1306_WHITE);
+    display.drawFastVLine(x, 53, 10, SSD1306_INVERSE);
+  }
 }
 
-// machine status on the left, last shot time and shot count on the right
+// status on top, hx and steam temperature on the left, last shot time and shot count on the right
 void drawIdleScreen() {
-  display.drawLine(74, 0, 74, 63, SSD1306_WHITE);
+  MachineStatus status = getMachineStatus();
+  display.setTextSize(2);
+  display.setCursor(0, 0);
+  display.print(getStatusText(status));
 
-  // last shot time
-  display.setTextSize(4);
-  display.setCursor(80, 20);
-  display.printf("%02lu", min(lastShotSeconds, 99UL));
-
-  // shot count
+  display.drawFastVLine(88, 20, 44, SSD1306_WHITE);
+  if (lastShotSeconds > 0) {
+    display.setTextSize(3);
+    display.setCursor(92, 22);
+    display.printf("%02lu", min(lastShotSeconds, 99UL));
+  }
   display.setTextSize(1);
-  display.setCursor(78, 56);
-  display.printf(" # %lu", (unsigned long)shotCount);
+  display.setCursor(92, 56);
+  display.printf("#%lu", (unsigned long)shotCount);
 
-  if (!machineDataValid) {
-    display.setCursor(1, 28);
-    display.print("no data");
+  if (status == NO_DATA) {
     return;
   }
-
-  // mode: C = coffee, S = steam
+  drawHxTemp(0, 22, 3);
   display.setTextSize(2);
-  display.setCursor(1, 1);
-  display.print(machine.mode == 'C' ? 'C' : machine.mode == 'V' ? 'S' : 'X');
+  display.setCursor(0, 48);
+  display.printf("%02d%cC", machine.steamTemp, (char)247);
+}
 
-  // filled circle while heating, empty circle otherwise
-  if (machine.heating) {
-    display.fillCircle(45, 7, 6, SSD1306_WHITE);
-  } else {
-    display.drawCircle(45, 7, 6, SSD1306_WHITE);
+// status and hx temperature bouncing around the screen to prevent burn-in
+void drawScreensaver() {
+  const int16_t width = 84, height = 36; // "HEATING" in size 2 is the widest content
+  static int16_t x = 0, y = 0, dx = 1, dy = 1;
+  static unsigned long lastStepTime = 0;
+  if (millis() - lastStepTime >= SCREENSAVER_STEP_INTERVAL) {
+    lastStepTime = millis();
+    if (x + dx < 0 || x + dx > display.width() - width) dx = -dx;
+    if (y + dy < 0 || y + dy > display.height() - height) dy = -dy;
+    x += dx;
+    y += dy;
   }
 
-  // hx temperature, "C" only fits for two-digit values
-  display.setTextSize(3);
-  display.setCursor(1, 20);
+  MachineStatus status = getMachineStatus();
+  display.setTextSize(2);
+  display.setCursor(x, y);
+  display.print(getStatusText(status));
+  if (status != NO_DATA) {
+    drawHxTemp(x, y + 20, 2);
+  }
+}
+
+// hx temperature followed by the trend arrow, "C" only fits for two-digit values
+void drawHxTemp(int16_t x, int16_t y, uint8_t size) {
+  display.setTextSize(size);
+  display.setCursor(x, y);
   display.printf("%02d%c", machine.hxTemp, (char)247);
   if (machine.hxTemp < 100) {
     display.print('C');
   }
 
-  // steam temperature
-  display.setTextSize(2);
-  display.setCursor(1, 48);
-  display.printf("%02d%cC", machine.steamTemp, (char)247);
+  int delta;
+  if (!getHxTrend(delta) || abs(delta) < TREND_THRESHOLD) {
+    return;
+  }
+  int16_t arrowX = x + 4 * 6 * size + 2; // after the 4 characters
+  int16_t arrowSize = 4 * size - 2;
+  int16_t arrowY = y + (7 * size - arrowSize) / 2;
+  if (delta > 0) {
+    display.fillTriangle(arrowX + arrowSize / 2, arrowY, arrowX, arrowY + arrowSize, arrowX + arrowSize, arrowY + arrowSize, SSD1306_WHITE);
+  } else {
+    display.fillTriangle(arrowX, arrowY, arrowX + arrowSize, arrowY, arrowX + arrowSize / 2, arrowY + arrowSize, SSD1306_WHITE);
+  }
 }

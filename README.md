@@ -4,16 +4,6 @@ Shows brew time, shot count, heat exchanger and steam temperature, mode and heat
 
 Based on https://github.com/alexrus/marax_timer.
 
-## Wiring
-
-| NodeMCU | GPIO | Connected to |
-|---|---|---|
-| D5 | 14 | machine serial TX |
-| D6 | 12 | machine serial RX |
-| D7 | 13 | reed switch on the pump (other side to GND) |
-| D2 | 4 | display SDA |
-| D3 | 0 | display SCL |
-
 ## Setup
 
 1. Install the ESP8266 board package and the libraries *Adafruit SSD1306* and *Adafruit GFX* (Arduino Library Manager).
