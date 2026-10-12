@@ -1,21 +1,359 @@
-# MaraX timer
+<div align="center">
 
-Shows brew time, shot count, heat exchanger and steam temperature, mode and heating state of a Lelit MaraX on a 128x64 SSD1306 OLED, using an ESP8266 (NodeMCU).
+# MaraX Timer
 
-Based on https://github.com/alexrus/marax_timer.
+**Know when your Mara X is ready, and how long your shot ran.**
 
-## Setup
+A shot timer and status display for the Lelit Mara X, built from an ESP8266
+and a 128×64 OLED. It reads the machine's serial output to show the coffee
+and steam temperature, tells you when the heat exchanger has settled in the
+brew range, counts down the warm-up after switching on, and times every shot
+from a reed switch on the pump. Over WiFi it serves a small live dashboard
+and takes firmware updates. No cloud, no database, no app.
 
-1. Install the ESP8266 board package and the libraries *Adafruit SSD1306* and *Adafruit GFX* (Arduino Library Manager).
-2. Copy `timer/secrets.h.example` to `timer/secrets.h` and fill in WiFi and OTA credentials.
-3. Flash `timer/timer.ino` once via USB.
+[![ESP8266](https://img.shields.io/badge/ESP8266-NodeMCU%20%2F%20D1%20mini-e7352c?logo=espressif&logoColor=white)](https://github.com/esp8266/Arduino)
+[![Arduino](https://img.shields.io/badge/Arduino-C%2B%2B-00878f?logo=arduino&logoColor=white)](https://arduino.github.io/arduino-cli/)
+[![SSD1306](https://img.shields.io/badge/OLED-SSD1306%20128%C3%9764-555)](https://github.com/adafruit/Adafruit_SSD1306)
+[![OTA](https://img.shields.io/badge/updates-over%20WiFi-4a8fd1)](#4-later-updates-over-wifi)
+[![No cloud](https://img.shields.io/badge/cloud-none-3f9a5a)](#how-its-built)
 
-## Updates over WiFi
+<br />
 
-After the first USB flash, the ESP shows up in the Arduino IDE under *Tools > Port* as `marax-timer` (network port) when it is in the same WiFi. Select it and upload as usual; the IDE asks for the OTA password from `secrets.h`. WiFi is only used for this, the timer works without it.
+<img src="docs/screens/ready.svg" width="270" alt="Idle screen: READY, coffee 93°, steam 124°, last shot 28 s, 5437 shots" />&nbsp;
+<img src="docs/screens/warmup.svg" width="270" alt="Warm-up screen: HEATING with 12:20 left and a progress bar" />&nbsp;
+<img src="docs/screens/brew.svg" width="270" alt="Brew screen: 21 seconds with progress bar and target zone" />
 
-## Shot count and warm-up
+</div>
 
-The shot count, the last shot time and the warm-up time are stored in the ESP's flash and survive power loss and updates (as long as *Tools > Erase Flash* is set to *Only Sketch*). On first start the shot count is initialized with `INITIAL_SHOT_COUNT` in `timer.ino`. To set a different value later, change `INITIAL_SHOT_COUNT` and upload once with *Tools > Erase Flash: All Flash Contents*.
+---
 
-After switching on, the status line shows the time left until the machine is ready and a progress bar. The expected time is the measured duration of the last cold start (hx temperature below `WARMUP_COLD_TEMP`), `WARMUP_SECONDS` until one has been measured.
+## Contents
+
+- [Feature Tour](#feature-tour)
+- [How It's Built](#how-its-built)
+- [Hardware](#hardware)
+- [Setup Guide](#setup-guide)
+  - [1. Install the Toolchain](#1-install-the-toolchain)
+  - [2. Add Your Credentials](#2-add-your-credentials)
+  - [3. First Flash over USB](#3-first-flash-over-usb)
+  - [4. Later Updates over WiFi](#4-later-updates-over-wifi)
+- [Configuration](#configuration)
+- [Web API](#web-api)
+- [Project Structure](#project-structure)
+- [Credits](#credits)
+
+---
+
+## Feature Tour
+
+### ☕ Ready at a Glance
+
+<img align="right" src="docs/screens/ready.svg" width="300" alt="Idle screen" />
+
+The status line says **READY**, **HEATING** or **COOLING**, with the
+lifetime shot count on the right. Below it: the heat exchanger ("coffee")
+temperature in large digits, the steam boiler temperature under it, and the
+duration of the last shot.
+
+READY means more than "in range". After switching on, the heat exchanger
+overshoots past 100 °C before it settles, so the timer only calls it ready
+once the temperature is between 91 and 96 °C **and** has stopped rising over
+the last minute.
+
+The circle at the start of the status line is the heating element: filled
+while it heats, hollow while it rests.
+
+<br clear="right" />
+
+### 🔥 Warm-up Countdown That Learns
+
+<img align="left" src="docs/screens/warmup.svg" width="300" alt="Warm-up screen" />
+
+Switch the machine on and the status line counts down the time until it is
+ready, with a progress bar underneath. Once the expected time has passed
+but the heat exchanger is still settling, the full bar blinks.
+
+There is nothing to configure: every cold start (coffee temperature below
+40 °C) is timed until the first READY and stored on the ESP, so the next
+countdown uses your machine's real warm-up time. Until the first one has
+been measured, it assumes 20 minutes.
+
+<br clear="left" />
+
+### ⏱️ Shot Timer with a Target Zone
+
+<img align="right" src="docs/screens/brew.svg" width="300" alt="Brew screen" />
+
+As soon as the pump runs for half a second, the screen switches to a big
+seconds counter. The bar below fills over 40 seconds, and two markers frame
+the 25–35 s target zone. They are drawn inverted, so they stay visible on
+the filled bar.
+
+Pump runs of 20 seconds or more count as a shot: they update the last shot
+time and the shot counter. Shorter runs, like flushes and the boiler refill,
+don't.
+
+<br clear="right" />
+
+### 📱 A Live Dashboard in the Browser
+
+<p align="center">
+  <img src="docs/screenshots/web-ready.png" width="260" alt="Web page with temperatures, last shot, shot count and an hour of temperature history" />&nbsp;
+  <img src="docs/screenshots/web-brew.png" width="260" alt="Web page during a shot, with a live timer and target zone" />&nbsp;
+  <img src="docs/screenshots/web-warmup.png" width="260" alt="Web page during warm-up with time left" />
+</p>
+
+Open **http://marax-timer.local** on any device in the same WiFi. The page
+is served by the ESP itself and updates every second: status, temperatures,
+steam target, coffee or steam priority, the warm-up progress, and a live
+shot timer while the pump runs. A chart shows the last hour of both
+temperatures with every shot marked, so you can see how the machine
+recovers between shots.
+
+It's a single self-contained page with light and dark mode and no external
+requests. It stops polling while the tab is in the background, so a
+forgotten tab doesn't keep the ESP busy. The history lives in the ESP's memory and starts fresh when the
+machine is switched off. It's a dashboard, not a log.
+
+### 🔢 A Shot Count That Survives Everything
+
+The shot count, the last shot time and the measured warm-up time are stored
+in the ESP's flash, so they survive power cuts and firmware updates. To
+correct the count, open **Set shot count** on the web page and confirm it
+with the OTA password.
+
+### 🌙 Easy on the OLED
+
+OLEDs burn in. After 15 minutes without pump activity, the display dims and the
+status and temperature drift slowly across the screen. After 10 minutes
+without data from the machine, the display switches off completely, and it
+comes back on its own when the machine does.
+
+<p align="center">
+  <img src="docs/screens/screensaver.svg" width="300" alt="Dimmed screensaver with READY and 93°" />
+</p>
+
+### 📡 Updates over WiFi
+
+After the first flash over USB, new firmware goes over WiFi (password
+protected), so the ESP can stay inside the machine. During an update the
+display shows *Updating..*.
+
+---
+
+## How It's Built
+
+One sketch on one ESP8266: no server, no cloud, no database. WiFi is
+optional; without it the timer works the same, just without the web page
+and OTA updates.
+
+```mermaid
+flowchart LR
+    subgraph Machine["☕ Lelit Mara X"]
+        Serial["Serial output<br/>9600 baud"]
+        Pump["Pump +<br/>reed switch"]
+    end
+    subgraph ESP["ESP8266 · marax-timer"]
+        Parse[Parse status line]
+        Logic["Status, warm-up,<br/>shot detection"]
+        Flash[("Flash<br/>shot count,<br/>last shot, warm-up")]
+        Web["Web server<br/>+ OTA"]
+    end
+    Serial --> Parse --> Logic
+    Pump --> Logic
+    Logic --> OLED["🖥️ SSD1306 OLED"]
+    Logic <--> Flash
+    Logic --> Web
+    Web -->|"http://marax-timer.local"| Browser["📱 Browser"]
+    IDE["💻 arduino-cli / IDE"] -->|OTA| Web
+```
+
+The Mara X continuously sends status lines like this one:
+
+```
+C1.06,116,124,093,0840,1,0
+```
+
+| Field | Example | Meaning |
+|---|---|---|
+| Mode + firmware | `C1.06` | `C` coffee priority, `V` steam priority; firmware version |
+| Steam temperature | `116` | °C |
+| Steam target | `124` | °C |
+| Heat exchanger temperature | `093` | °C, shown as *coffee* temperature |
+| Fast-heat countdown | `0840` | s (not used) |
+| Heating element | `1` | `1` on, `0` off |
+
+If no line arrives for 5 seconds, the ESP sends XON (`0x11`) to ask the
+machine to start sending again.
+
+| Status | Condition |
+|---|---|
+| **HEATING** | coffee temperature below 91 °C, rising by 2 °C or more over the last minute, or less than a minute of data yet |
+| **COOLING** | above 96 °C and not rising |
+| **READY** | 91–96 °C and not rising |
+| **NO DATA** | no valid line from the machine |
+
+---
+
+## Hardware
+
+- ESP8266 board: NodeMCU v2 or Wemos D1 mini (both have 4 MB of flash and the same pin labels)
+- SSD1306 OLED, 128×64, I²C (address `0x3C`)
+- Reed switch next to the pump, closed while the pump runs
+- A connection to the Mara X's serial interface
+
+| ESP pin | GPIO | Connected to |
+|---|---|---|
+| D5 | 14 | Machine TX (ESP receives) |
+| D6 | 12 | Machine RX (ESP sends XON) |
+| D7 | 13 | Reed switch (other side to GND, internal pull-up) |
+| D2 | 4 | OLED SDA |
+| D3 | 0 | OLED SCL |
+| 3V3 / GND | – | OLED power |
+
+---
+
+## Setup Guide
+
+### 1. Install the Toolchain
+
+With [arduino-cli](https://arduino.github.io/arduino-cli/) (or the same
+packages in the Arduino IDE):
+
+```bash
+brew install arduino-cli
+arduino-cli config init
+arduino-cli config add board_manager.additional_urls https://arduino.esp8266.com/stable/package_esp8266com_index.json
+arduino-cli core update-index && arduino-cli core install esp8266:esp8266
+arduino-cli lib install "Adafruit SSD1306" "Adafruit GFX Library"
+```
+
+### 2. Add Your Credentials
+
+```bash
+cp timer/secrets.h.example timer/secrets.h
+```
+
+Fill in your WiFi name and password and choose an OTA password.
+`secrets.h` is gitignored; never commit it.
+
+### 3. First Flash over USB
+
+```bash
+arduino-cli compile -b esp8266:esp8266:nodemcuv2 timer
+arduino-cli board list    # the ESP shows up as /dev/cu.usbserial-* or /dev/cu.wchusbserial*
+arduino-cli upload -b esp8266:esp8266:nodemcuv2 -p /dev/cu.usbserial-10 timer
+arduino-cli monitor -p /dev/cu.usbserial-10 -c baudrate=9600
+```
+
+The serial monitor shows `Shot count is 5432` and, once WiFi is up,
+`WiFi connected, OTA ready at <IP>`. If the board doesn't show up at all,
+the USB cable may be charge-only, or the USB-serial chip (CH340/CP2102)
+needs a driver.
+
+The first start stores `INITIAL_SHOT_COUNT` as the shot count. Set it to
+your machine's count before the first flash, or correct it later on the
+web page.
+
+> If the ESP gets its power from the coffee machine, unplug it there while
+> it's on USB, so it isn't powered from two sides at once.
+
+### 4. Later Updates over WiFi
+
+```bash
+arduino-cli board list    # the ESP shows up as a network port with its IP
+arduino-cli compile -b esp8266:esp8266:nodemcuv2 timer
+arduino-cli upload -b esp8266:esp8266:nodemcuv2 -p <ESP IP> --protocol network \
+  --upload-field password=<your OTA password> timer
+```
+
+In the Arduino IDE, pick `marax-timer` under *Tools > Port*. Updates keep
+the stored shot count, last shot time and warm-up time.
+
+> **macOS firewall:** if the upload authenticates and then fails with
+> `No response from device`, the firewall blocked the ESP's connection back
+> to your Mac. Allow incoming connections for the Python that ships with the
+> ESP8266 core (`~/Library/Arduino15/packages/esp8266/tools/python3/*/python3`).
+
+---
+
+## Configuration
+
+Everything lives in constants at the top of
+[`timer/timer.ino`](timer/timer.ino). The ones you're most likely to change:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `TARGET_SHOT_MIN` / `TARGET_SHOT_MAX` | 25 / 35 s | Target zone markers on the brew bar |
+| `PROGRESS_BAR_SECONDS` | 40 s | Time for a full brew bar |
+| `MIN_SHOT_SECONDS` | 20 s | Shorter pump runs don't count as shots |
+| `BREW_SCREEN_DELAY` | 0.5 s | Pump time before the brew screen shows |
+| `BREW_TEMP_MIN` / `BREW_TEMP_MAX` | 91 / 96 °C | Coffee temperature range for READY |
+| `TREND_THRESHOLD` | 2 °C | Change per minute that counts as rising |
+| `WARMUP_SECONDS` | 20 min | Expected warm-up until a cold start has been measured |
+| `WARMUP_COLD_TEMP` | 40 °C | Warm-ups starting below this are measured |
+| `MACHINE_OFF_TIMEOUT` | 20 s | Data gap that counts as switching off; shorter gaps don't interrupt the warm-up |
+| `SCREENSAVER_TIMEOUT` | 15 min | Time without pump activity until the dimmed screensaver |
+| `DISPLAY_OFF_TIMEOUT` | 10 min | Time without machine data until the display switches off |
+| `INITIAL_SHOT_COUNT` | 5432 | Shot count on the very first start |
+| `HOSTNAME` | `marax-timer` | Network name for the web page and OTA |
+
+---
+
+## Web API
+
+The web page uses a small JSON API, handy for scripts or a home automation
+setup:
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/status` | Status, temperatures, heater, mode, pump and brew time, last shot, shot counts, warm-up progress |
+| `GET /api/history` | Coffee and steam temperature every 10 s for the last hour (oldest first, `0` = no data) and the recent shots |
+| `POST /api/shot-count` | Sets the shot count; form fields `count` and `password` (the OTA password) |
+
+```bash
+curl http://marax-timer.local/api/status
+```
+
+The API is plain HTTP on your local network. Only setting the shot count
+needs the password.
+
+---
+
+## Project Structure
+
+```
+timer/
+  timer.ino            Firmware: serial parsing, status, warm-up, shot timer,
+                       display, storage, web server and OTA
+  web.h                The web page, a single self-contained HTML file
+  secrets.h.example    Template for WiFi and OTA credentials (copy to secrets.h)
+docs/
+  render_screens.py    Draws the OLED sketches below from the display's font
+  screens/             OLED sketches (SVG)
+  screenshots/         Web page screenshots
+pinout.xlsx            ESP8266 pin planning
+```
+
+The OLED sketches are drawn pixel for pixel with the display's own 5×7
+font. After changing the layout, update `docs/render_screens.py` to match
+and run:
+
+```bash
+python3 docs/render_screens.py ~/Documents/Arduino/libraries/Adafruit_GFX_Library/glcdfont.c
+```
+
+---
+
+## Credits
+
+Based on [alexrus/marax_timer](https://github.com/alexrus/marax_timer).
+
+---
+
+<div align="center">
+  <sub>
+    Built with the <a href="https://github.com/esp8266/Arduino">ESP8266 Arduino core</a> and
+    <a href="https://github.com/adafruit/Adafruit_SSD1306">Adafruit SSD1306</a>.
+  </sub>
+</div>

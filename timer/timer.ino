@@ -8,9 +8,12 @@ const uint8_t PIN_OLED_SCL = 0;    // [D3]
 // settings
 const unsigned long SCREENSAVER_TIMEOUT = 15UL * 60 * 1000; // ms without pump activity until the screensaver starts
 const unsigned long SCREENSAVER_STEP_INTERVAL = 500;        // ms between screensaver movements
+const unsigned long DISPLAY_OFF_TIMEOUT = 10UL * 60 * 1000; // ms without machine data until the display switches off
 const unsigned long DISPLAY_INTERVAL = 100;                 // ms between display refreshes
 const unsigned long PUMP_STOP_DELAY = 500;                  // ms the reed switch has to be open before the pump counts as stopped
 const unsigned long MACHINE_TIMEOUT = 5000;                 // ms without serial data until the output is requested again
+const unsigned long MACHINE_OFF_TIMEOUT = 20000;            // ms without machine data until it counts as switched off
+const unsigned long BREW_SCREEN_DELAY = 500;                // ms the pump has to run before the brew screen shows
 const unsigned long MIN_SHOT_SECONDS = 20;                  // shorter pump runs are flushes, not shots
 const unsigned long TARGET_SHOT_MIN = 25;                   // s, start of the target zone on the brew progress bar
 const unsigned long TARGET_SHOT_MAX = 35;                   // s, end of the target zone
@@ -22,16 +25,23 @@ const uint8_t TREND_SAMPLES = 13;                           // samples kept, 13 
 const int TREND_THRESHOLD = 2;                              // °C change over 60 s that counts as rising or falling
 const unsigned long WARMUP_SECONDS = 20UL * 60;             // s, expected warm-up time until a cold start has been measured
 const int WARMUP_COLD_TEMP = 40;                            // °C, warm-ups starting below this hx temperature are measured
+const unsigned long HISTORY_INTERVAL = 10000;               // ms between temperature samples for the chart on the web page
+const uint16_t HISTORY_SAMPLES = 360;                       // samples kept, 360 * 10 s covers the last hour
+const uint8_t RECENT_SHOTS = 10;                            // shots kept for the chart on the web page
+const int MACHINE_SERIAL_BUFFER = 128;                      // bytes, holds about 130 ms of machine data while a web request blocks
 const uint32_t INITIAL_SHOT_COUNT = 5432;                   // used only if no shot count is stored on the ESP yet
-const char *HOSTNAME = "marax-timer";                       // network name for OTA updates
+const char *HOSTNAME = "marax-timer";                       // network name for OTA updates and the web page
 
 #include <Adafruit_SSD1306.h> // install via Arduino Library Manager
 #include <ArduinoOTA.h>
 #include <EEPROM.h>
+#include <ESP8266WebServer.h>
 #include <ESP8266WiFi.h>
+#include <ESP8266mDNS.h>
 #include <SoftwareSerial.h>
 #include <Wire.h>
 #include "secrets.h" // copy secrets.h.example to secrets.h and fill in your credentials
+#include "web.h"
 
 // latest data from the machine's serial output, e.g. "C1.06,116,124,093,0840,1,0"
 struct MachineData {
@@ -45,6 +55,7 @@ struct MachineData {
 MachineData machine;
 bool machineDataValid = false;
 unsigned long lastMachineDataTime = 0;
+unsigned long lastValidDataTime = 0;
 
 // pump and shot state
 bool pumpRunning = false;
@@ -52,6 +63,7 @@ unsigned long pumpStartTime = 0;
 unsigned long pumpLastActiveTime = 0;
 unsigned long lastShotSeconds = 0;
 uint32_t shotCount = 0;
+uint32_t shotsSinceStart = 0; // since the ESP started, usually since switching on the machine
 
 // warm-up after switching on, its expected duration is the measured duration of the last cold start
 bool warmingUp = false;
@@ -63,6 +75,19 @@ unsigned long warmupSeconds = WARMUP_SECONDS;
 int hxHistory[TREND_SAMPLES];
 uint8_t hxHistoryCount = 0;
 uint8_t hxHistoryNext = 0;
+
+// temperature history and recent shots for the web page, ring buffers, 0 marks samples without machine data
+uint8_t hxSamples[HISTORY_SAMPLES];
+uint8_t steamSamples[HISTORY_SAMPLES];
+uint16_t samplesCount = 0;
+uint16_t samplesNext = 0;
+struct Shot {
+  unsigned long endTime;
+  unsigned long seconds;
+};
+Shot recentShots[RECENT_SHOTS];
+uint8_t recentShotsCount = 0;
+uint8_t recentShotsNext = 0;
 
 enum MachineStatus { NO_DATA, HEATING, COOLING, READY };
 
@@ -80,10 +105,12 @@ const uint32_t STORED_MAGIC = 0x4D525832;    // "MRX2", marks the stored data as
 
 Adafruit_SSD1306 display(128, 64, &Wire, -1);
 SoftwareSerial machineSerial(PIN_MACHINE_RX, PIN_MACHINE_TX);
+ESP8266WebServer server(80);
 
 void setup() {
   Serial.begin(9600);        // USB serial for debugging
-  machineSerial.begin(9600); // serial output of the MaraX
+  // serial output of the MaraX, the buffer also takes about 10 * 4 bytes of RAM per byte for the raw signal
+  machineSerial.begin(9600, SWSERIAL_8N1, PIN_MACHINE_RX, PIN_MACHINE_TX, false, MACHINE_SERIAL_BUFFER);
 
   pinMode(PIN_PUMP, INPUT_PULLUP);
 
@@ -96,17 +123,18 @@ void setup() {
   display.display();
 
   loadStoredData();
-  setupOta();
+  setupNetwork();
 
   // 0x11 is XON, which asks the machine to (re)start sending its status
   machineSerial.write(0x11);
 }
 
 void loop() {
-  handleOta();
+  handleNetwork();
   readMachineSerial();
   updatePump();
   recordHxTemp();
+  recordHistory();
   updateWarmup();
 
   if (millis() - lastDisplayUpdateTime >= DISPLAY_INTERVAL) {
@@ -143,9 +171,9 @@ void saveStoredData() {
 }
 
 /*
- * OTA updates. WiFi connects in the background, so the timer also works without it.
+ * OTA updates and web page. WiFi connects in the background, so the timer also works without it.
  */
-void setupOta() {
+void setupNetwork() {
   WiFi.persistent(false); // don't write the credentials to flash on every boot
   WiFi.mode(WIFI_STA);
   WiFi.hostname(HOSTNAME);
@@ -160,19 +188,84 @@ void setupOta() {
     display.print("Updating..");
     display.display();
   });
+
+  server.on("/", HTTP_GET, []() { server.send_P(200, "text/html", WEB_PAGE); });
+  server.on("/api/status", HTTP_GET, handleStatusRequest);
+  server.on("/api/history", HTTP_GET, handleHistoryRequest);
+  server.on("/api/shot-count", HTTP_POST, handleShotCountRequest);
 }
 
-void handleOta() {
-  static bool otaStarted = false;
+void handleNetwork() {
+  static bool started = false;
   if (WiFi.status() != WL_CONNECTED) {
     return;
   }
-  if (!otaStarted) {
-    ArduinoOTA.begin();
-    otaStarted = true;
+  if (!started) {
+    ArduinoOTA.begin(); // also starts mDNS for HOSTNAME.local
+    server.begin();
+    MDNS.addService("http", "tcp", 80);
+    started = true;
     Serial.println("WiFi connected, OTA ready at " + WiFi.localIP().toString());
   }
   ArduinoOTA.handle();
+  server.handleClient();
+}
+
+void handleStatusRequest() {
+  MachineStatus status = getMachineStatus();
+  char json[512];
+  snprintf(json, sizeof(json),
+           "{\"status\":\"%s\",\"hxTemp\":%d,\"steamTemp\":%d,\"targetSteamTemp\":%d,\"heating\":%s,\"mode\":\"%c\","
+           "\"pumpRunning\":%s,\"brewMillis\":%lu,\"lastShotSeconds\":%lu,\"shotCount\":%lu,\"shotsSinceStart\":%lu,"
+           "\"warmingUp\":%s,\"warmupElapsed\":%lu,\"warmupSeconds\":%lu,\"uptime\":%lu,"
+           "\"brewTempMin\":%d,\"brewTempMax\":%d,\"targetShotMin\":%lu,\"targetShotMax\":%lu,\"progressBarSeconds\":%lu}",
+           getStatusText(status), machine.hxTemp, machine.steamTemp, machine.targetSteamTemp,
+           machine.heating ? "true" : "false", status == NO_DATA ? '-' : machine.mode,
+           pumpRunning ? "true" : "false", pumpRunning ? millis() - pumpStartTime : 0, lastShotSeconds,
+           (unsigned long)shotCount, (unsigned long)shotsSinceStart, warmingUp ? "true" : "false",
+           warmingUp ? (millis() - warmupStartTime) / 1000 : 0, warmupSeconds, millis() / 1000,
+           BREW_TEMP_MIN, BREW_TEMP_MAX, TARGET_SHOT_MIN, TARGET_SHOT_MAX, PROGRESS_BAR_SECONDS);
+  server.send(200, "application/json", json);
+}
+
+// temperatures oldest first and shots by their age in seconds
+void handleHistoryRequest() {
+  String json;
+  json.reserve(4 * 2 * HISTORY_SAMPLES + 512);
+  json += "{\"interval\":" + String(HISTORY_INTERVAL / 1000) + ",\"samples\":" + String(HISTORY_SAMPLES);
+  for (uint8_t *samples : {hxSamples, steamSamples}) {
+    json += samples == hxSamples ? ",\"hx\":[" : ",\"steam\":[";
+    for (uint16_t i = 0; i < samplesCount; i++) {
+      // once the buffer is full, the next slot holds the oldest sample
+      uint16_t index = (samplesNext + HISTORY_SAMPLES - samplesCount + i) % HISTORY_SAMPLES;
+      json += (i ? "," : "") + String(samples[index]);
+    }
+    json += "]";
+  }
+  json += ",\"shots\":[";
+  for (uint8_t i = 0; i < recentShotsCount; i++) {
+    const Shot &shot = recentShots[(recentShotsNext + RECENT_SHOTS - recentShotsCount + i) % RECENT_SHOTS];
+    json += (i ? ",{\"age\":" : "{\"age\":") + String((millis() - shot.endTime) / 1000) + ",\"seconds\":" + String(shot.seconds) + "}";
+  }
+  json += "]}";
+  server.send(200, "application/json", json);
+}
+
+// protected by the OTA password
+void handleShotCountRequest() {
+  if (server.arg("password") != OTA_PASSWORD) {
+    server.send(403, "text/plain", "Wrong password.");
+    return;
+  }
+  String count = server.arg("count");
+  if (count.length() == 0 || count.length() > 9 || count.toInt() < 0 || String(count.toInt()) != count) {
+    server.send(400, "text/plain", "Invalid shot count.");
+    return;
+  }
+  shotCount = count.toInt();
+  saveStoredData();
+  Serial.println("Shot count set to " + String(shotCount));
+  server.send(200, "text/plain", "Shot count set to " + String(shotCount) + ".");
 }
 
 /*
@@ -190,6 +283,7 @@ void readMachineSerial() {
       length = 0;
       if (parseMachineLine(line, machine)) {
         machineDataValid = true;
+        lastValidDataTime = millis();
       } else {
         Serial.println("Machine serial output invalid: " + String(line));
       }
@@ -242,7 +336,13 @@ void updatePump() {
     if (seconds >= MIN_SHOT_SECONDS) {
       lastShotSeconds = seconds;
       shotCount++;
+      shotsSinceStart++;
       saveStoredData();
+      recentShots[recentShotsNext] = {pumpLastActiveTime, seconds};
+      recentShotsNext = (recentShotsNext + 1) % RECENT_SHOTS;
+      if (recentShotsCount < RECENT_SHOTS) {
+        recentShotsCount++;
+      }
       Serial.println("Shot count is " + String(shotCount));
     }
   }
@@ -266,6 +366,20 @@ void recordHxTemp() {
   hxHistoryNext = (hxHistoryNext + 1) % TREND_SAMPLES;
   if (hxHistoryCount < TREND_SAMPLES) {
     hxHistoryCount++;
+  }
+}
+
+void recordHistory() {
+  static unsigned long lastSampleTime = 0;
+  if (samplesCount > 0 && millis() - lastSampleTime < HISTORY_INTERVAL) {
+    return;
+  }
+  lastSampleTime = millis();
+  hxSamples[samplesNext] = machineDataValid ? constrain(machine.hxTemp, 1, 255) : 0;
+  steamSamples[samplesNext] = machineDataValid ? constrain(machine.steamTemp, 1, 255) : 0;
+  samplesNext = (samplesNext + 1) % HISTORY_SAMPLES;
+  if (samplesCount < HISTORY_SAMPLES) {
+    samplesCount++;
   }
 }
 
@@ -296,16 +410,19 @@ MachineStatus getMachineStatus() {
   return READY;
 }
 
-// the warm-up starts when the machine sends data with the hx temperature below the brew range and ends once it is ready
+// the warm-up starts when the machine switches on with the hx temperature below the brew range and ends once it is ready
 void updateWarmup() {
-  static bool wasDataValid = false;
+  static bool machineOn = false;
   if (!machineDataValid) {
-    wasDataValid = false;
-    warmingUp = false;
+    // short gaps in the serial data don't count as switching off
+    if (machineOn && millis() - lastValidDataTime > MACHINE_OFF_TIMEOUT) {
+      machineOn = false;
+      warmingUp = false;
+    }
     return;
   }
-  if (!wasDataValid) {
-    wasDataValid = true;
+  if (!machineOn) {
+    machineOn = true;
     if (machine.hxTemp < BREW_TEMP_MIN) {
       warmingUp = true;
       warmupFromCold = machine.hxTemp < WARMUP_COLD_TEMP;
@@ -336,15 +453,37 @@ const char *getStatusText(MachineStatus status) {
  * Display
  */
 void updateDisplay() {
+  // short pump runs like the boiler refill don't switch to the brew screen
+  bool brewing = pumpRunning && millis() - pumpStartTime >= BREW_SCREEN_DELAY;
+  bool screensaver = !pumpRunning && !warmingUp && millis() - pumpLastActiveTime > SCREENSAVER_TIMEOUT;
+  bool off = !pumpRunning && millis() - lastValidDataTime > DISPLAY_OFF_TIMEOUT;
+  setDisplayPower(off, screensaver);
+  if (off) {
+    return;
+  }
+
   display.clearDisplay();
-  if (pumpRunning) {
+  if (brewing) {
     drawBrewScreen();
-  } else if (!warmingUp && millis() - pumpLastActiveTime > SCREENSAVER_TIMEOUT) {
+  } else if (screensaver) {
     drawScreensaver();
   } else {
     drawIdleScreen();
   }
   display.display();
+}
+
+// the screensaver is dimmed to reduce burn-in
+void setDisplayPower(bool off, bool dimmed) {
+  static bool isOff = false, isDimmed = false;
+  if (off != isOff) {
+    display.ssd1306_command(off ? SSD1306_DISPLAYOFF : SSD1306_DISPLAYON);
+    isOff = off;
+  }
+  if (dimmed != isDimmed) {
+    display.dim(dimmed);
+    isDimmed = dimmed;
+  }
 }
 
 // big timer and a progress bar with the target zone while the pump runs
