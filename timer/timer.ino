@@ -323,30 +323,37 @@ void drawBrewScreen() {
   }
 }
 
-// status on top, hx and steam temperature on the left, last shot time and shot count on the right
+// status line with status and shot count on top, hx and steam temperature on the left, last shot time on the right
 void drawIdleScreen() {
   MachineStatus status = getMachineStatus();
-  display.setTextSize(2);
-  display.setCursor(0, 0);
+  display.setTextSize(1);
+  display.setCursor(0, 2);
   display.print(getStatusText(status));
 
-  display.drawFastVLine(88, 20, 44, SSD1306_WHITE);
+  // right-aligned, a character needs its full 6 px or it wraps to the next line
+  char count[12];
+  int length = snprintf(count, sizeof(count), "#%lu", (unsigned long)shotCount);
+  display.setCursor(display.width() - length * 6, 2);
+  display.print(count);
+
+  display.setTextSize(3);
+  display.setCursor(92, 22);
   if (lastShotSeconds > 0) {
-    display.setTextSize(3);
-    display.setCursor(92, 22);
     display.printf("%02lu", min(lastShotSeconds, 99UL));
+  } else {
+    display.print("--");
   }
   display.setTextSize(1);
-  display.setCursor(92, 56);
-  display.printf("#%lu", (unsigned long)shotCount);
+  display.setCursor(98, 46); // centered below the time
+  display.print("LAST");
 
   if (status == NO_DATA) {
     return;
   }
   drawHxTemp(0, 22, 3);
   display.setTextSize(2);
-  display.setCursor(0, 48);
-  display.printf("%02d%cC", machine.steamTemp, (char)247);
+  display.setCursor(18, 48); // digits end where the hx digits end
+  display.printf("%3d%c", machine.steamTemp, (char)247);
 }
 
 // status and hx temperature bouncing around the screen to prevent burn-in
@@ -371,25 +378,9 @@ void drawScreensaver() {
   }
 }
 
-// hx temperature followed by the trend arrow, "C" only fits for two-digit values
+// hx temperature right-aligned to 3 digits
 void drawHxTemp(int16_t x, int16_t y, uint8_t size) {
   display.setTextSize(size);
   display.setCursor(x, y);
-  display.printf("%02d%c", machine.hxTemp, (char)247);
-  if (machine.hxTemp < 100) {
-    display.print('C');
-  }
-
-  int delta;
-  if (!getHxTrend(delta) || abs(delta) < TREND_THRESHOLD) {
-    return;
-  }
-  int16_t arrowX = x + 4 * 6 * size + 2; // after the 4 characters
-  int16_t arrowSize = 4 * size - 2;
-  int16_t arrowY = y + (7 * size - arrowSize) / 2;
-  if (delta > 0) {
-    display.fillTriangle(arrowX + arrowSize / 2, arrowY, arrowX, arrowY + arrowSize, arrowX + arrowSize, arrowY + arrowSize, SSD1306_WHITE);
-  } else {
-    display.fillTriangle(arrowX, arrowY, arrowX + arrowSize, arrowY, arrowX + arrowSize / 2, arrowY + arrowSize, SSD1306_WHITE);
-  }
+  display.printf("%3d%c", machine.hxTemp, (char)247);
 }
