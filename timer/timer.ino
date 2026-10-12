@@ -1,401 +1,307 @@
-// define pins
-#define RX (14) // RX serial output of the machine
-#define TX (12) // 12 TX serial output of the machine
-#define PUMP_PIN (13) // reed switch
-#define SDA (4) // SDA of the display
-#define SCL (0) // SCL of the display
-// #define TRIG (2) // trig pin of the ultrasonic sensor
-// #define ECHO (5) // echo pin of the ultrasonic sensor
+// pins (NodeMCU labels in brackets)
+const uint8_t PIN_MACHINE_RX = 14; // [D5] connected to TX of the machine
+const uint8_t PIN_MACHINE_TX = 12; // [D6] connected to RX of the machine
+const uint8_t PIN_PUMP = 13;       // [D7] reed switch, LOW while the pump runs
+const uint8_t PIN_OLED_SDA = 4;    // [D2]
+const uint8_t PIN_OLED_SCL = 0;    // [D3]
 
-// include headers
+// settings
+const unsigned long DISPLAY_TIMEOUT = 20UL * 60 * 1000;  // ms without pump activity until the display turns off
+const unsigned long DISPLAY_INTERVAL = 100;              // ms between display refreshes
+const unsigned long PUMP_STOP_DELAY = 500;               // ms the reed switch has to be open before the pump counts as stopped
+const unsigned long MACHINE_TIMEOUT = 5000;              // ms without serial data until the output is requested again
+const unsigned long MIN_SHOT_SECONDS = 20;               // shorter pump runs are flushes, not shots
+const uint32_t INITIAL_SHOT_COUNT = 697;                 // used only if no shot count is stored on the ESP yet
+const char *HOSTNAME = "marax-timer";                    // network name for OTA updates
+
 #include <Adafruit_SSD1306.h> // install via Arduino Library Manager
-#include <Adafruit_GFX.h> // install via Arduino Library Manager
+#include <ArduinoOTA.h>
+#include <EEPROM.h>
 #include <ESP8266WiFi.h>
-#include <Timer.h> // https://github.com/JChristensen/Timer
+#include <SoftwareSerial.h>
 #include <Wire.h>
-#include <SoftwareSerial.h> // to allow serial communication on other digital pins
-#include <InfluxDbClient.h>  // https://github.com/tobiasschuerg/InfluxDB-Client-for-Arduino#basic-code-for-influxdb-1
+#include "secrets.h" // copy secrets.h.example to secrets.h and fill in your credentials
 
-// set some globals
-/// displays
-bool influxConnected = false;
-bool displayOn = true;
-int timerCount = 0;
-int prevTimerCount = 0;
+// latest data from the machine's serial output, e.g. "C1.06,116,124,093,0840,1,0"
+struct MachineData {
+  char mode;             // 'C' = coffee priority, 'V' = steam (vapour) priority
+  int steamTemp;         // °C
+  int targetSteamTemp;   // °C
+  int hxTemp;            // heat exchanger temperature, °C
+  int fastHeatCountdown; // s
+  bool heating;          // heating element on
+};
+MachineData machine;
+bool machineDataValid = false;
+unsigned long lastMachineDataTime = 0;
+
+// pump and shot state
 bool pumpRunning = false;
-int displayAutoOffTime = 20; // minutes
-// timing
-long pumpStartedTime = 0;
-long pumpPausedTime = 0;
-long pumpStoppedTime = 0;
-long machineSerialLastUpdateTime = 0;
-long writeToInfluxInterval = 1500; // ms
-long lastWriteToInfluxTime = 0;
-// chars for the serial output
-const byte numChars = 32;
-char receivedChars[numChars];
-static byte ndx = 0;
-char rc;
-// shot count
-long shotCount = 697;
-// water level
-// long ultrasonicTime = 1;
-// float ultrasonicDistance = 0;
-// float tank_height = 24.00; // cm
-// float sound_velocity = 0.034;
-// float fill_level = 0.00;
+unsigned long pumpStartTime = 0;
+unsigned long pumpLastActiveTime = 0;
+unsigned long lastShotSeconds = 0;
+uint32_t shotCount = 0;
 
-// credentials for WiFi and Influx
-const char* ssid = "***REMOVED***";
-const char* password = "***REMOVED***";
-const char* influxdb_url = "***REMOVED***";
-const char* influxdb_name = "home";
-const char* influxdb_user = "***REMOVED***";
-const char* influxdb_pw = "***REMOVED***";
+// display state
+bool displayOn = true;
+unsigned long lastDisplayUpdateTime = 0;
 
-// init display, serial, and timer
-Adafruit_SSD1306 display(128, 64, &Wire, -1); // display
-SoftwareSerial machineSerial(RX, TX); // machine serial output
-Timer t; // timer
-// init influx and add a global data point
-InfluxDBClient influx_client(influxdb_url, influxdb_name);
-Point sensor("sensor");
+// shot count persisted in the ESP's flash (EEPROM emulation)
+struct StoredShotCount {
+  uint32_t magic;
+  uint32_t count;
+};
+const uint32_t SHOT_COUNT_MAGIC = 0x4D415258; // "MARX", marks the stored value as initialized
+
+Adafruit_SSD1306 display(128, 64, &Wire, -1);
+SoftwareSerial machineSerial(PIN_MACHINE_RX, PIN_MACHINE_TX);
 
 void setup() {
+  Serial.begin(9600);        // USB serial for debugging
+  machineSerial.begin(9600); // serial output of the MaraX
 
-  // set speeds of serial communication
-  Serial.begin(9600); // built-in serial communication that also goes to the USB
-  machineSerial.begin(9600); // software serial to communicate with the machine (MaraX)
+  pinMode(PIN_PUMP, INPUT_PULLUP);
 
-  // set pin modes
-  pinMode(PUMP_PIN, INPUT_PULLUP); // set the pump_pin
-  // pinMode(LED_BUILTIN, OUTPUT); // not sure what this is doing
-  // digitalWrite(LED_BUILTIN, HIGH); // not sure what this is doing
-  // pinMode(TRIG, OUTPUT); // sets the trigger pin as an Output
-  // pinMode(ECHO, INPUT); // sets the echo pin as an Input
-
-  // set pins of the display
-  Wire.pins(SDA, SCL);
-
-  // setup the display
-  display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+  Wire.begin(PIN_OLED_SDA, PIN_OLED_SCL);
+  if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
+    Serial.println("Display not found.");
+  }
   display.clearDisplay();
-  display.setTextColor(WHITE);
+  display.setTextColor(SSD1306_WHITE);
   display.display();
 
-  // connect to Wifi
-  Serial.println(String("Connect to: ") + String(ssid));
-  WiFi.begin(ssid, password);
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
-  }
-  Serial.println("\nWiFi connected.");
+  loadShotCount();
+  setupOta();
 
-  // setup influxdb
-  influxConnected = influx_client.validateConnection();
-  influx_client.setConnectionParamsV1(influxdb_url, influxdb_name, influxdb_user, influxdb_pw);
-  influx_client.setWriteOptions(WriteOptions().batchSize(5));
-  if (influxConnected) {
-    Serial.println("Logged into influxdb.");
-  } else {
-    Serial.println("Influxdb login failed.");
-  }
-
-  // read last shot count
-  String query = "from(bucket:\"home\") |> range(start: -168) |> filter(fn:(r) => r._measurement == \"sensor\" and r._field == \"shotCount\") |> last()";
-  FluxQueryResult result = influx_client.query(query);
-  // Check if there was an error
-  if(result.getError() != "") {
-    Serial.print("Query result error: ");
-    Serial.println(result.getError());
-  }
-  while (result.next()) {
-    // Get converted value for flux result column '_value' where there is RSSI value
-    shotCount = result.getValueByName("_value").getLong();
-  }
-
-  // update the display and InflxuDB as timed events
-  t.every(100, updateDisplayAndInflux);
-
-  // fill the receivedChars array with 0's
-  memset(receivedChars, 0, numChars);
-
-  // I guess this .write(0x11) requests the machine to output
+  // 0x11 is XON, which asks the machine to (re)start sending its status
   machineSerial.write(0x11);
 }
 
 void loop() {
-  t.update();
-  detectChanges();
-  getMachineOutput();
-  // getWaterLevel();
+  handleOta();
+  readMachineSerial();
+  updatePump();
+  updateDisplayTimeout();
+
+  if (millis() - lastDisplayUpdateTime >= DISPLAY_INTERVAL) {
+    lastDisplayUpdateTime = millis();
+    updateDisplay();
+  }
 }
 
 /*
- * Get the serial output of the machine
+ * Shot count storage
  */
-void getMachineOutput() {
-  // entirely unsure how long this while loop runs...
-  while (machineSerial.available() ) {
-    machineSerialLastUpdateTime = millis(); // get latest update time
+void loadShotCount() {
+  EEPROM.begin(sizeof(StoredShotCount));
+  StoredShotCount stored;
+  EEPROM.get(0, stored);
+  if (stored.magic == SHOT_COUNT_MAGIC) {
+    shotCount = stored.count;
+  } else {
+    shotCount = INITIAL_SHOT_COUNT;
+    saveShotCount();
+  }
+  Serial.println("Shot count is " + String(shotCount));
+}
 
-    // read a single char
-    rc = machineSerial.read();
+void saveShotCount() {
+  StoredShotCount stored = {SHOT_COUNT_MAGIC, shotCount};
+  EEPROM.put(0, stored);
+  if (!EEPROM.commit()) {
+    Serial.println("Saving shot count failed.");
+  }
+}
 
-    // this reads until the end marker '\n' is found for the first time
-    // then, it stores the char 'rc' correctly
-    // not sure, if this is the most efficient way to handle this...
-    if (rc != '\n') {
-      receivedChars[ndx] = rc;
-      ndx++;
-      if (ndx >= numChars) {
-        ndx = numChars - 1;
+/*
+ * OTA updates. WiFi connects in the background, so the timer also works without it.
+ */
+void setupOta() {
+  WiFi.persistent(false); // don't write the credentials to flash on every boot
+  WiFi.mode(WIFI_STA);
+  WiFi.hostname(HOSTNAME);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+
+  ArduinoOTA.setHostname(HOSTNAME);
+  ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.onStart([]() {
+    setDisplayOn(true);
+    display.clearDisplay();
+    display.setTextSize(2);
+    display.setCursor(1, 24);
+    display.print("Updating..");
+    display.display();
+  });
+}
+
+void handleOta() {
+  static bool otaStarted = false;
+  if (WiFi.status() != WL_CONNECTED) {
+    return;
+  }
+  if (!otaStarted) {
+    ArduinoOTA.begin();
+    otaStarted = true;
+    Serial.println("WiFi connected, OTA ready at " + WiFi.localIP().toString());
+  }
+  ArduinoOTA.handle();
+}
+
+/*
+ * Machine serial output
+ */
+void readMachineSerial() {
+  static char line[32];
+  static uint8_t length = 0;
+
+  while (machineSerial.available()) {
+    char c = machineSerial.read();
+    lastMachineDataTime = millis();
+    if (c == '\n') {
+      line[length] = '\0';
+      length = 0;
+      if (parseMachineLine(line, machine)) {
+        machineDataValid = true;
+      } else {
+        Serial.println("Machine serial output invalid: " + String(line));
       }
-    } else {
-      receivedChars[ndx] = '\0';
-      ndx = 0;
+    } else if (length < sizeof(line) - 1) {
+      line[length++] = c;
     }
   }
 
-  // if last update is too long ago, then reset the receivedChars and request the machine to output
-  if (millis() - machineSerialLastUpdateTime > 5000) {
-    machineSerialLastUpdateTime = millis();
-    memset(receivedChars, 0, numChars );
+  // if the last data is too old, request the machine to output again
+  if (millis() - lastMachineDataTime > MACHINE_TIMEOUT) {
+    lastMachineDataTime = millis();
+    machineDataValid = false;
     Serial.println("Request serial output of the machine.");
     machineSerial.write(0x11);
   }
 }
 
+// format: <mode><firmware version>,<steam temp>,<target steam temp>,<hx temp>,<fast heat countdown>,<heating>[,...]
+bool parseMachineLine(const char *line, MachineData &data) {
+  MachineData parsed;
+  int heating;
+  int fields = sscanf(line, "%c%*[^,],%d,%d,%d,%d,%d", &parsed.mode, &parsed.steamTemp,
+                      &parsed.targetSteamTemp, &parsed.hxTemp, &parsed.fastHeatCountdown, &heating);
+  if (fields != 6) {
+    return false;
+  }
+  parsed.heating = heating == 1;
+  data = parsed;
+  return true;
+}
+
 /*
- *  Detect any changes in the state of the machine
+ * Pump and shot detection
  */
-void detectChanges() {
-  digitalWrite(LED_BUILTIN, digitalRead(PUMP_PIN));
+void updatePump() {
+  unsigned long now = millis();
+  bool pumpActive = digitalRead(PIN_PUMP) == LOW;
 
-  // pump not running but pin indicates that it is running
-  if (!pumpRunning && !digitalRead(PUMP_PIN)) {
-    pumpStartedTime = millis();
-    pumpRunning = true;
-    displayOn = true; // also wake up the display
-    Serial.println("Pump started.");
-  }
-
-  // pump running but pin indicates that it is not running
-  if (pumpRunning && digitalRead(PUMP_PIN)) {
-    // set pumpPausedTime
-    if (pumpPausedTime == 0) {
-      pumpPausedTime = millis();
+  if (pumpActive) {
+    pumpLastActiveTime = now;
+    if (!pumpRunning) {
+      pumpRunning = true;
+      pumpStartTime = now;
+      setDisplayOn(true);
+      Serial.println("Pump started.");
     }
-    // if it paused for 0.5s, then it really stopped
-    if (millis() - pumpPausedTime > 500) {
-      pumpRunning = false;
-      pumpPausedTime = 0;
-      pumpStoppedTime = millis();
-      display.invertDisplay(false); // not sure if (or why) this is needed
-      Serial.println("Pump stopped.");
-      Serial.println("Pump ran for " +  String(prevTimerCount) + " seconds");
-      if (timerCount >= 20) {
-        shotCount += 1;
-        Serial.println("Shot count is " + String(shotCount));
-      }
+  } else if (pumpRunning && now - pumpLastActiveTime > PUMP_STOP_DELAY) {
+    pumpRunning = false;
+    unsigned long seconds = (pumpLastActiveTime - pumpStartTime) / 1000;
+    Serial.println("Pump stopped after " + String(seconds) + " seconds.");
+    if (seconds >= MIN_SHOT_SECONDS) {
+      lastShotSeconds = seconds;
+      shotCount++;
+      saveShotCount();
+      Serial.println("Shot count is " + String(shotCount));
     }
-  } else {
-    // keep this time at zero such that it does not interfere with the check if the pump is really off
-    pumpPausedTime = 0;
-  }
-
-  // if pump is off long enough switch display off
-  if (!pumpRunning && displayOn && pumpStoppedTime >= 0 && (millis() - pumpStoppedTime > 1000 * 60 * displayAutoOffTime)) {
-    pumpStoppedTime = 0; // not sure if this is required
-    displayOn = false;
-    Serial.println("Switch off display.");
   }
 }
 
 /*
- * Get the timer.
+ * Display
  */
-String getTimer() {
-  char outMin[2];
-  // get the correct count
+void setDisplayOn(bool on) {
+  if (on == displayOn) {
+    return;
+  }
+  displayOn = on;
+  display.ssd1306_command(on ? SSD1306_DISPLAYON : SSD1306_DISPLAYOFF);
+  Serial.println(on ? "Switch on display." : "Switch off display.");
+}
+
+void updateDisplayTimeout() {
+  if (displayOn && !pumpRunning && millis() - pumpLastActiveTime > DISPLAY_TIMEOUT) {
+    setDisplayOn(false);
+  }
+}
+
+void updateDisplay() {
+  if (!displayOn) {
+    return;
+  }
+  display.clearDisplay();
   if (pumpRunning) {
-    timerCount = (millis() - pumpStartedTime) / 1000;
-    // if the timer runs long enough, store the timer
-    if (timerCount > 20) {
-      prevTimerCount = timerCount;
-    }
+    drawRunningScreen();
   } else {
-    timerCount = prevTimerCount;
+    drawIdleScreen();
   }
-  if (timerCount > 99) {
-    return "99";
-  }
-  // format and 'print' it into the char array
-  // 0 left-pads the number with zeros instead of spaces
-  // 2 is the width
-  // u = unsigned decimal integer
-  sprintf( outMin, "%02u", timerCount);
-  return outMin;
+  display.display();
 }
 
-/*
- * Get the water level.
- */
-//void getWaterLevel() {
-//  // Clear the pin
-//  digitalWrite(TRIG, LOW);
-//  delayMicroseconds(2);
-//  digitalWrite(TRIG, HIGH);
-//  delayMicroseconds(10);
-//  digitalWrite(TRIG, LOW);
-//
-//  ultrasonicTime = pulseIn(ECHO, HIGH);
-//  ultrasonicDistance = (ultrasonicTime / 2) * sound_velocity;
-//  float new_fill_level = (1 - (ultrasonicDistance / tank_height)) * 100;
-//  if (abs(new_fill_level - fill_level) > 0.9) {
-//    fill_level = new_fill_level;
-//  }
-//}
+// big timer while the pump runs
+void drawRunningScreen() {
+  unsigned long seconds = (millis() - pumpStartTime) / 1000;
+  display.setTextSize(7);
+  display.setCursor(25, 8);
+  display.printf("%02lu", min(seconds, 99UL));
+}
 
-void updateDisplayAndInflux() {
+// machine status on the left, last shot time and shot count on the right
+void drawIdleScreen() {
+  display.drawLine(74, 0, 74, 63, SSD1306_WHITE);
 
-  // check if chars are valid
-  bool charsValid = isdigit(receivedChars[23]) && isdigit(receivedChars[6]) && isdigit(receivedChars[7]) && isdigit(receivedChars[8]) && isdigit(receivedChars[14]) && isdigit(receivedChars[15]) && isdigit(receivedChars[16]);
-  if (!charsValid) {
-    Serial.println("Machine serial output invalid: " + String(receivedChars));
+  // last shot time
+  display.setTextSize(4);
+  display.setCursor(80, 20);
+  display.printf("%02lu", min(lastShotSeconds, 99UL));
+
+  // shot count
+  display.setTextSize(1);
+  display.setCursor(78, 56);
+  display.printf(" # %lu", (unsigned long)shotCount);
+
+  if (!machineDataValid) {
+    display.setCursor(1, 28);
+    display.print("no data");
+    return;
   }
-  // update the display if the bool indicates that it should be on
-  if (displayOn) {
-    updateDisplay(charsValid);
+
+  // mode: C = coffee, S = steam
+  display.setTextSize(2);
+  display.setCursor(1, 1);
+  display.print(machine.mode == 'C' ? 'C' : machine.mode == 'V' ? 'S' : 'X');
+
+  // filled circle while heating, empty circle otherwise
+  if (machine.heating) {
+    display.fillCircle(45, 7, 6, SSD1306_WHITE);
   } else {
-    // clear display
-    display.clearDisplay();
-    display.display();
+    display.drawCircle(45, 7, 6, SSD1306_WHITE);
   }
 
-  // update influx if it is connected and only if pump is not running after some time interval
-  if ((WiFi.status() == WL_CONNECTED) && (influxConnected) && (!pumpRunning) && (millis() - lastWriteToInfluxTime > writeToInfluxInterval) && (charsValid)) {
-    updateInflux();
-    lastWriteToInfluxTime = millis();
+  // hx temperature, "C" only fits for two-digit values
+  display.setTextSize(3);
+  display.setCursor(1, 20);
+  display.printf("%02d%c", machine.hxTemp, (char)247);
+  if (machine.hxTemp < 100) {
+    display.print('C');
   }
-}
 
-void updateDisplay(bool charsValid) {
-  // if pump is running, update the timer
-  display.clearDisplay(); // clear the buffer, no immediate effect
-  if (pumpRunning) {
-    display.setTextSize(7);
-    display.setCursor(25, 8);
-    display.print(getTimer());
-    display.display(); // make changes effective
-  // else update the general display, if the received chars are valid
-  } else if (charsValid) {
-    // draw line
-    display.drawLine(74, 0, 74, 63, SSD1306_WHITE);
-    // draw time seconds
-    display.setTextSize(4);
-    display.setCursor(display.width() / 2 - 1 + 17, 20);
-    display.print(getTimer());
-    // draw machine state C/S
-    if (receivedChars[0] ) {
-      display.setTextSize(2);
-      display.setCursor(1, 1);
-      if (String(receivedChars[0]) == "C") {
-        display.print("C");
-      } else if (String(receivedChars[0]) == "V") {
-        display.print("S");
-      } else {
-        display.print("X");
-      }
-    }
-
-    // draw circle (filled circle) if heating is off (on)
-    if (String(receivedChars[23]) == "1") {
-      display.fillCircle(45, 7, 6, SSD1306_WHITE);
-    } else if (String(receivedChars[23]) == "0") {
-      display.drawCircle(45, 7, 6, SSD1306_WHITE);
-    }
-
-    // draw water level
-//    display.setTextSize(1);
-//    display.setCursor(78, 1);
-//    display.print(" " + String(int(fill_level)) + "%");
-
-    // draw temperature
-    if (receivedChars[14] && receivedChars[15] && receivedChars[16]) {
-      display.setTextSize(3);
-      display.setCursor(1, 20);
-      if (String(receivedChars[14]) != "0") {
-        display.print(String(receivedChars[14]));
-      }
-      display.print(String(receivedChars[15]));
-      display.print(String(receivedChars[16]));
-      display.print((char)247);
-      if (String(receivedChars[14]) == "0") {
-        display.print("C");
-      }
-    }
-    // draw steam temperature
-    if (receivedChars[6] && receivedChars[7] && receivedChars[8]) {
-      display.setTextSize(2);
-      display.setCursor(1, 48);
-      if (String(receivedChars[6]) != "0") {
-        display.print(String(receivedChars[6]));
-      }
-      display.print(String(receivedChars[7]));
-      display.print(String(receivedChars[8]));
-      display.print((char)247);
-      display.print("C");
-    }
-    // draw shot count
-    display.setCursor(78, 56);
-    display.setTextSize(1);
-    display.print(" # " + String(shotCount));
-    display.display(); // make changes effective
-  }
-}
-
-/*
- * Write data to influx buffer
- */
-void updateInflux() {
-
-  sensor.clearFields();
-
-  // mode: coffee or vapor/steam
-  String mode = String(receivedChars[0]);
-  sensor.addField("mode", mode);
   // steam temperature
-  int steamtemp = String(String(receivedChars[6]) + String(receivedChars[7]) + String(receivedChars[8])).toInt();
-  sensor.addField("steam_temp", steamtemp);
-  // target steam temperature
-  int targettemp = String(String(receivedChars[10]) + String(receivedChars[11]) + String(receivedChars[12])).toInt();
-  sensor.addField("target_steam_temp", targettemp);
-  // hx temperature
-  int hxtemp = String(String(receivedChars[14]) + String(receivedChars[15]) + String(receivedChars[16])).toInt();
-  sensor.addField("hx_temp", hxtemp);
-  // fast heating countdown
-  int heatcd = String(String(receivedChars[18]) + String(receivedChars[19]) + String(receivedChars[20]) + String(receivedChars[21])).toInt();
-  sensor.addField("fast_heat", heatcd);
-  // heating on or off
-  String heating = "off";
-  if ((receivedChars[23]) && (String(receivedChars[23]) == "1")) {
-    heating = "on";
-  }
-  sensor.addField("heating", heating);
-  // pump running or not
-  int pump = 0;
-  if (pumpRunning) {
-    pump = 1;
-  }
-  sensor.addField("pump", pump);
-
-  sensor.addField("shotCount", shotCount);
-
-  // write point to buffer
-  if (!influx_client.writePoint(sensor)) {
-    Serial.print("InfluxDB write failed: ");
-    Serial.println(influx_client.getLastErrorMessage());
-  }
+  display.setTextSize(2);
+  display.setCursor(1, 48);
+  display.printf("%02d%cC", machine.steamTemp, (char)247);
 }
