@@ -11,7 +11,7 @@ const unsigned long DISPLAY_INTERVAL = 100;              // ms between display r
 const unsigned long PUMP_STOP_DELAY = 500;               // ms the reed switch has to be open before the pump counts as stopped
 const unsigned long MACHINE_TIMEOUT = 5000;              // ms without serial data until the output is requested again
 const unsigned long MIN_SHOT_SECONDS = 20;               // shorter pump runs are flushes, not shots
-const uint32_t INITIAL_SHOT_COUNT = 697;                 // used only if no shot count is stored on the ESP yet
+const uint32_t INITIAL_SHOT_COUNT = 5432;                // used only if no shot count is stored on the ESP yet
 const char *HOSTNAME = "marax-timer";                    // network name for OTA updates
 
 #include <Adafruit_SSD1306.h> // install via Arduino Library Manager
