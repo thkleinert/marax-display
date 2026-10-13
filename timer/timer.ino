@@ -25,6 +25,8 @@ const uint8_t TREND_SAMPLES = 13;                           // samples kept, 13 
 const int TREND_THRESHOLD = 2;                              // °C change over 60 s that counts as rising or falling
 const unsigned long WARMUP_SECONDS = 20UL * 60;             // s, expected warm-up time until a cold start has been measured
 const int WARMUP_COLD_TEMP = 40;                            // °C, warm-ups starting below this hx temperature are measured
+const int WARMUP_PEAK_TEMP = 99;                            // °C, after switching on the hx temperature overshoots to at least this
+const int WARMUP_READY_TEMP = 94;                           // °C, the warm-up ends when the hx temperature falls back to this
 const unsigned long HISTORY_INTERVAL = 10000;               // ms between temperature samples for the chart on the web page
 const uint16_t HISTORY_SAMPLES = 360;                       // samples kept, 360 * 10 s covers the last hour
 const uint8_t RECENT_SHOTS = 10;                            // shots kept for the chart on the web page
@@ -68,6 +70,7 @@ uint32_t shotsSinceStart = 0; // since the ESP started, usually since switching 
 // warm-up after switching on, its expected duration is the measured duration of the last cold start
 bool warmingUp = false;
 bool warmupFromCold = false;
+bool warmupPeaked = false; // hx temperature has reached WARMUP_PEAK_TEMP
 unsigned long warmupStartTime = 0;
 unsigned long warmupSeconds = WARMUP_SECONDS;
 
@@ -399,6 +402,9 @@ MachineStatus getMachineStatus() {
   if (!machineDataValid) {
     return NO_DATA;
   }
+  if (warmingUp) {
+    return warmupPeaked ? COOLING : HEATING;
+  }
   int delta;
   bool rising = !getHxTrend(delta) || delta >= TREND_THRESHOLD;
   if (machine.hxTemp < BREW_TEMP_MIN || rising) {
@@ -410,7 +416,8 @@ MachineStatus getMachineStatus() {
   return READY;
 }
 
-// the warm-up starts when the machine switches on with the hx temperature below the brew range and ends once it is ready
+// the warm-up starts when the machine switches on with the hx temperature below the brew range and ends once the
+// temperature has overshot to WARMUP_PEAK_TEMP and fallen back to WARMUP_READY_TEMP
 void updateWarmup() {
   static bool machineOn = false;
   if (!machineDataValid) {
@@ -426,14 +433,25 @@ void updateWarmup() {
     if (machine.hxTemp < BREW_TEMP_MIN) {
       warmingUp = true;
       warmupFromCold = machine.hxTemp < WARMUP_COLD_TEMP;
+      warmupPeaked = false;
       warmupStartTime = millis();
     }
   }
-  if (warmingUp && getMachineStatus() == READY) {
+  if (!warmingUp) {
+    return;
+  }
+
+  if (machine.hxTemp >= WARMUP_PEAK_TEMP) {
+    warmupPeaked = true;
+  }
+  unsigned long seconds = (millis() - warmupStartTime) / 1000;
+  bool settled = warmupPeaked && machine.hxTemp <= WARMUP_READY_TEMP;
+  // fallback if the temperature never overshoots, e.g. when the machine was still warm
+  bool overdue = seconds > 2 * warmupSeconds && machine.hxTemp >= BREW_TEMP_MIN && machine.hxTemp <= BREW_TEMP_MAX;
+  if (settled || overdue) {
     warmingUp = false;
-    unsigned long seconds = (millis() - warmupStartTime) / 1000;
     Serial.println("Warm-up took " + String(seconds) + " seconds.");
-    if (warmupFromCold) {
+    if (settled && warmupFromCold) {
       warmupSeconds = seconds;
       saveStoredData();
     }
@@ -465,6 +483,8 @@ void updateDisplay() {
   display.clearDisplay();
   if (brewing) {
     drawBrewScreen();
+  } else if (warmingUp) {
+    drawWarmupScreen();
   } else if (screensaver) {
     drawScreensaver();
   } else {
@@ -508,9 +528,6 @@ void drawBrewScreen() {
 void drawIdleScreen() {
   MachineStatus status = getMachineStatus();
   drawStatusLine(status);
-  if (warmingUp) {
-    drawWarmupProgress();
-  }
 
   // bottom-aligned with the steam temperature
   display.setTextSize(3);
@@ -529,8 +546,8 @@ void drawIdleScreen() {
   }
   drawHxTemp(0, 22, 3);
   display.setTextSize(2);
-  display.setCursor(18, 48); // digits end where the hx digits end
-  display.printf("%3d%c", machine.steamTemp, (char)247);
+  display.setCursor(0, 48);
+  display.printf("%d%c", machine.steamTemp, (char)247);
 }
 
 // heater indicator, status and shot count
@@ -553,19 +570,21 @@ void drawStatusLine(MachineStatus status) {
   display.print(count);
 }
 
-// time left after the status and a progress bar below the status line, blinking once the expected time has passed
-void drawWarmupProgress() {
-  unsigned long elapsed = (millis() - warmupStartTime) / 1000;
-  if (elapsed < warmupSeconds) {
-    unsigned long left = warmupSeconds - elapsed;
-    display.setTextSize(1);
-    display.setCursor(58, 2);
-    display.printf("%lu:%02lu", left / 60, left % 60);
-  } else if (millis() / 500 % 2) {
-    return;
+// big hx temperature and a progress bar like on the brew screen, the full bar blinks once the expected time has passed
+void drawWarmupScreen() {
+  if (machineDataValid) {
+    char text[8];
+    int length = snprintf(text, sizeof(text), "%d%c", machine.hxTemp, (char)247);
+    display.setTextSize(4);
+    display.setCursor((display.width() - (length * 24 - 4)) / 2, 10); // centered, the last 4 px of a character are spacing
+    display.print(text);
   }
-  display.drawRect(0, 13, 128, 5, SSD1306_WHITE);
-  display.fillRect(1, 14, min(elapsed, warmupSeconds) * 126 / warmupSeconds, 3, SSD1306_WHITE);
+
+  unsigned long elapsed = (millis() - warmupStartTime) / 1000;
+  display.drawRect(0, 52, 128, 12, SSD1306_WHITE);
+  if (elapsed < warmupSeconds || millis() / 500 % 2) {
+    display.fillRect(2, 54, min(elapsed, warmupSeconds) * 124 / warmupSeconds, 8, SSD1306_WHITE);
+  }
 }
 
 // status and hx temperature bouncing around the screen to prevent burn-in
@@ -590,9 +609,8 @@ void drawScreensaver() {
   }
 }
 
-// hx temperature right-aligned to 3 digits
 void drawHxTemp(int16_t x, int16_t y, uint8_t size) {
   display.setTextSize(size);
   display.setCursor(x, y);
-  display.printf("%3d%c", machine.hxTemp, (char)247);
+  display.printf("%d%c", machine.hxTemp, (char)247);
 }

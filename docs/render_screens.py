@@ -121,18 +121,19 @@ def status_line(d, status, heating, count):
     d.text(WIDTH - len(label) * 6, 2, 1, label)
 
 
-def idle(d, status, heating, hx, steam, last, count, warmup=None):
+def idle(d, status, heating, hx, steam, last, count):
     status_line(d, status, heating, count)
-    if warmup:
-        elapsed, expected = warmup
-        left = expected - elapsed
-        d.text(58, 2, 1, f"{left // 60}:{left % 60:02d}")
-        d.draw_rect(0, 13, 128, 5)
-        d.fill_rect(1, 14, min(elapsed, expected) * 126 // expected, 3)
     d.text(92, 31, 3, f"{last:02d}" if last else "--")
     d.text(98, 55, 1, "LAST")
-    d.text(0, 22, 3, f"{hx:3d}{DEGREE}")
-    d.text(18, 48, 2, f"{steam:3d}{DEGREE}")
+    d.text(0, 22, 3, f"{hx}{DEGREE}")
+    d.text(0, 48, 2, f"{steam}{DEGREE}")
+
+
+def warmup(d, hx, elapsed, expected):
+    text = f"{hx}{DEGREE}"
+    d.text((WIDTH - (len(text) * 24 - 4)) // 2, 10, 4, text)
+    d.draw_rect(0, 52, 128, 12)
+    d.fill_rect(2, 54, min(elapsed, expected) * 124 // expected, 8)
 
 
 def brew(d, elapsed_ms, target=(25, 35), bar_seconds=40):
@@ -148,7 +149,7 @@ def brew(d, elapsed_ms, target=(25, 35), bar_seconds=40):
 
 def screensaver(d, x, y, status, hx):
     d.text(x, y, 2, status)
-    d.text(x, y + 20, 2, f"{hx:3d}{DEGREE}")
+    d.text(x, y + 20, 2, f"{hx}{DEGREE}")
 
 
 def main():
@@ -159,7 +160,7 @@ def main():
     bright, dimmed = "#d8ecff", "#7d8a96"
     screens = {
         "ready": (lambda d: idle(d, "READY", False, 93, 124, 28, 5437), bright),
-        "warmup": (lambda d: idle(d, "HEATING", True, 71, 104, 28, 5437, warmup=(520, 1260)), bright),
+        "warmup": (lambda d: warmup(d, 71, 520, 1260), bright),
         "brew": (lambda d: brew(d, 21400), bright),
         "screensaver": (lambda d: screensaver(d, 23, 14, "READY", 93), dimmed),
     }

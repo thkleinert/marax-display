@@ -20,7 +20,7 @@ and takes firmware updates. No cloud, no database, no app.
 <br />
 
 <img src="docs/screens/ready.svg" width="270" alt="Idle screen: READY, coffee 93°, steam 124°, last shot 28 s, 5437 shots" />&nbsp;
-<img src="docs/screens/warmup.svg" width="270" alt="Warm-up screen: HEATING with 12:20 left and a progress bar" />&nbsp;
+<img src="docs/screens/warmup.svg" width="270" alt="Warm-up screen: coffee temperature 71° and a progress bar" />&nbsp;
 <img src="docs/screens/brew.svg" width="270" alt="Brew screen: 21 seconds with progress bar and target zone" />
 
 </div>
@@ -55,10 +55,9 @@ lifetime shot count on the right. Below it: the heat exchanger ("coffee")
 temperature in large digits, the steam boiler temperature under it, and the
 duration of the last shot.
 
-READY means more than "in range". After switching on, the heat exchanger
-overshoots past 100 °C before it settles, so the timer only calls it ready
-once the temperature is between 91 and 96 °C **and** has stopped rising over
-the last minute.
+READY means more than "in range": the temperature has to be between 91 and
+96 °C **and** must have stopped rising over the last minute, so a heat
+exchanger that is still climbing doesn't count.
 
 The circle at the start of the status line is the heating element: filled
 while it heats, hollow while it rests.
@@ -69,12 +68,18 @@ while it heats, hollow while it rests.
 
 <img align="left" src="docs/screens/warmup.svg" width="300" alt="Warm-up screen" />
 
-Switch the machine on and the status line counts down the time until it is
-ready, with a progress bar underneath. Once the expected time has passed
-but the heat exchanger is still settling, the full bar blinks.
+Switch the machine on and the display shows just two things: the coffee
+temperature, large, and a progress bar towards ready, in the same style as
+the shot timer. Once the expected time has passed but the heat exchanger is
+still settling, the full bar blinks. The web page shows the time left.
+
+After switching on, the heat exchanger overshoots before it settles. So
+the warm-up only ends once the coffee temperature has reached 99 °C and
+fallen back to 94 °C. Passing through the brew range on the way up doesn't
+count.
 
 There is nothing to configure: every cold start (coffee temperature below
-40 °C) is timed until the first READY and stored on the ESP, so the next
+40 °C) is timed until it is ready and stored on the ESP, so the next
 countdown uses your machine's real warm-up time. Until the first one has
 been measured, it assumes 20 minutes.
 
@@ -188,10 +193,15 @@ machine to start sending again.
 
 | Status | Condition |
 |---|---|
-| **HEATING** | coffee temperature below 91 °C, rising by 2 °C or more over the last minute, or less than a minute of data yet |
-| **COOLING** | above 96 °C and not rising |
-| **READY** | 91–96 °C and not rising |
+| **HEATING** | during warm-up: before the coffee temperature has reached 99 °C. Afterwards: below 91 °C, rising by 2 °C or more over the last minute, or less than a minute of data yet |
+| **COOLING** | during warm-up: after reaching 99 °C, until it has fallen back to 94 °C. Afterwards: above 96 °C and not rising |
+| **READY** | after warm-up: 91–96 °C and not rising |
 | **NO DATA** | no valid line from the machine |
+
+The warm-up starts when the machine sends data with the coffee temperature
+below 91 °C. If it never reaches 99 °C, for example because the machine was
+still warm, it ends after twice the expected time once the temperature is
+in the brew range.
 
 ---
 
@@ -292,6 +302,7 @@ Everything lives in constants at the top of
 | `TREND_THRESHOLD` | 2 °C | Change per minute that counts as rising |
 | `WARMUP_SECONDS` | 20 min | Expected warm-up until a cold start has been measured |
 | `WARMUP_COLD_TEMP` | 40 °C | Warm-ups starting below this are measured |
+| `WARMUP_PEAK_TEMP` / `WARMUP_READY_TEMP` | 99 / 94 °C | The warm-up ends after the coffee temperature reached the first and fell back to the second |
 | `MACHINE_OFF_TIMEOUT` | 20 s | Data gap that counts as switching off; shorter gaps don't interrupt the warm-up |
 | `SCREENSAVER_TIMEOUT` | 15 min | Time without pump activity until the dimmed screensaver |
 | `DISPLAY_OFF_TIMEOUT` | 10 min | Time without machine data until the display switches off |
