@@ -142,7 +142,9 @@ with the OTA password.
 ### 🌙 Easy on the OLED
 
 OLEDs burn in. After 15 minutes without pump activity, the display dims and the
-status and temperature drift slowly across the screen. After 10 minutes
+status and temperature drift slowly across the screen. Short pump runs under
+10 seconds, like a flush or the boiler refill, don't end it: the shot timer
+shows while the pump runs, then the screensaver returns. After 10 minutes
 without data from the machine, the display switches off completely, and it
 comes back on its own when the machine does.
 
@@ -317,6 +319,7 @@ Everything lives in constants at the top of
 | `WARMUP_PEAK_TEMP` / `WARMUP_READY_TEMP` | 99 / 94 °C | The warm-up ends after the coffee temperature reached the first and fell back to the second |
 | `MACHINE_OFF_TIMEOUT` | 20 s | Data gap that counts as switching off; shorter gaps don't interrupt the warm-up |
 | `SCREENSAVER_TIMEOUT` | 15 min | Time without pump activity until the dimmed screensaver |
+| `SCREENSAVER_WAKE_SECONDS` | 10 s | Shorter pump runs during the screensaver return to it afterwards |
 | `DISPLAY_OFF_TIMEOUT` | 10 min | Time without machine data until the display switches off |
 | `INITIAL_SHOT_COUNT` | 5432 | Shot count on the very first start |
 | `HOSTNAME` | `marax-timer` | Network name for the web page and OTA |

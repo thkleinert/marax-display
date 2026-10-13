@@ -8,6 +8,7 @@ const uint8_t PIN_OLED_SCL = 0;    // [D3]
 // settings
 const unsigned long SCREENSAVER_TIMEOUT = 15UL * 60 * 1000; // ms without pump activity until the screensaver starts
 const unsigned long SCREENSAVER_STEP_INTERVAL = 500;        // ms between screensaver movements
+const unsigned long SCREENSAVER_WAKE_SECONDS = 10;          // shorter pump runs during the screensaver don't end it
 const unsigned long DISPLAY_OFF_TIMEOUT = 10UL * 60 * 1000; // ms without machine data until the display switches off
 const unsigned long DISPLAY_INTERVAL = 100;                 // ms between display refreshes
 const unsigned long PUMP_STOP_DELAY = 500;                  // ms the reed switch has to be open before the pump counts as stopped
@@ -63,6 +64,9 @@ unsigned long lastValidDataTime = 0;
 bool pumpRunning = false;
 unsigned long pumpStartTime = 0;
 unsigned long pumpLastActiveTime = 0;
+unsigned long lastActivityTime = 0; // end of the last pump run that counts as activity for the screensaver
+bool screensaverActive = false;
+bool pumpStartedInScreensaver = false;
 unsigned long lastShotSeconds = 0;
 uint32_t shotCount = 0;
 uint32_t shotsSinceStart = 0; // since the ESP started, usually since switching on the machine
@@ -330,12 +334,17 @@ void updatePump() {
     if (!pumpRunning) {
       pumpRunning = true;
       pumpStartTime = now;
+      pumpStartedInScreensaver = screensaverActive;
       Serial.println("Pump started.");
     }
   } else if (pumpRunning && now - pumpLastActiveTime > PUMP_STOP_DELAY) {
     pumpRunning = false;
     unsigned long seconds = (pumpLastActiveTime - pumpStartTime) / 1000;
     Serial.println("Pump stopped after " + String(seconds) + " seconds.");
+    // short runs like flushes or the boiler refill return to the screensaver
+    if (!pumpStartedInScreensaver || seconds >= SCREENSAVER_WAKE_SECONDS) {
+      lastActivityTime = pumpLastActiveTime;
+    }
     if (seconds >= MIN_SHOT_SECONDS) {
       lastShotSeconds = seconds;
       shotCount++;
@@ -473,7 +482,8 @@ const char *getStatusText(MachineStatus status) {
 void updateDisplay() {
   // short pump runs like the boiler refill don't switch to the brew screen
   bool brewing = pumpRunning && millis() - pumpStartTime >= BREW_SCREEN_DELAY;
-  bool screensaver = !pumpRunning && !warmingUp && millis() - pumpLastActiveTime > SCREENSAVER_TIMEOUT;
+  bool screensaver = !brewing && !warmingUp && millis() - lastActivityTime > SCREENSAVER_TIMEOUT;
+  screensaverActive = screensaver;
   bool off = !pumpRunning && millis() - lastValidDataTime > DISPLAY_OFF_TIMEOUT;
   bool outOfRange = machineDataValid && (machine.hxTemp < BREW_TEMP_MIN || machine.hxTemp > BREW_TEMP_MAX);
   setDisplayPower(off, screensaver);
