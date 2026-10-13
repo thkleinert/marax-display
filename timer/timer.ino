@@ -19,15 +19,16 @@ const unsigned long MIN_SHOT_SECONDS = 20;                  // shorter pump runs
 const unsigned long TARGET_SHOT_MIN = 25;                   // s, start of the target zone on the brew progress bar
 const unsigned long TARGET_SHOT_MAX = 35;                   // s, end of the target zone
 const unsigned long PROGRESS_BAR_SECONDS = 40;              // s, a full progress bar
-const int BREW_TEMP_MIN = 91;                               // °C, hx temperature range in which the machine can be ready
-const int BREW_TEMP_MAX = 96;                               // °C
+const int DEFAULT_BREW_TEMP_MIN = 93;                       // °C, hx temperature range in which the machine is ready
+const int DEFAULT_BREW_TEMP_MAX = 94;                       // °C, both can be changed on the web page
+const int BREW_TEMP_LIMIT_MIN = 80;                         // °C, allowed values for the brew range on the web page
+const int BREW_TEMP_LIMIT_MAX = 105;                        // °C
 const unsigned long TREND_SAMPLE_INTERVAL = 5000;           // ms between hx temperature samples
 const uint8_t TREND_SAMPLES = 13;                           // samples kept, 13 * 5 s covers the last 60 s
 const int TREND_THRESHOLD = 2;                              // °C change over 60 s that counts as rising or falling
 const unsigned long WARMUP_SECONDS = 20UL * 60;             // s, expected warm-up time until a cold start has been measured
 const int WARMUP_COLD_TEMP = 40;                            // °C, warm-ups starting below this hx temperature are measured
 const int WARMUP_PEAK_TEMP = 99;                            // °C, after switching on the hx temperature overshoots to at least this
-const int WARMUP_READY_TEMP = 94;                           // °C, the warm-up ends when the hx temperature falls back to this
 const unsigned long HISTORY_INTERVAL = 10000;               // ms between temperature samples for the chart on the web page
 const uint16_t HISTORY_SAMPLES = 360;                       // samples kept, 360 * 10 s covers the last hour
 const uint8_t RECENT_SHOTS = 10;                            // shots kept for the chart on the web page
@@ -71,6 +72,10 @@ unsigned long lastShotSeconds = 0;
 uint32_t shotCount = 0;
 uint32_t shotsSinceStart = 0; // since the ESP started, usually since switching on the machine
 
+// hx temperature range in which the machine is ready
+int brewTempMin = DEFAULT_BREW_TEMP_MIN;
+int brewTempMax = DEFAULT_BREW_TEMP_MAX;
+
 // warm-up after switching on, its expected duration is the measured duration of the last cold start
 bool warmingUp = false;
 bool warmupFromCold = false;
@@ -106,9 +111,12 @@ struct StoredData {
   uint32_t shotCount;
   uint32_t lastShotSeconds; // added in version 2
   uint32_t warmupSeconds;   // added in version 2
+  int32_t brewTempMin;      // added in version 3
+  int32_t brewTempMax;      // added in version 3
 };
 const uint32_t STORED_MAGIC_V1 = 0x4D415258; // "MARX", version 1 only stored the shot count
-const uint32_t STORED_MAGIC = 0x4D525832;    // "MRX2", marks the stored data as initialized
+const uint32_t STORED_MAGIC_V2 = 0x4D525832; // "MRX2", version 2 added the last shot and warm-up time
+const uint32_t STORED_MAGIC = 0x4D525833;    // "MRX3", marks the stored data as initialized
 
 Adafruit_SSD1306 display(128, 64, &Wire, -1);
 SoftwareSerial machineSerial(PIN_MACHINE_RX, PIN_MACHINE_TX);
@@ -161,16 +169,23 @@ void loadStoredData() {
     shotCount = stored.shotCount;
     lastShotSeconds = stored.lastShotSeconds;
     warmupSeconds = stored.warmupSeconds;
+    brewTempMin = stored.brewTempMin;
+    brewTempMax = stored.brewTempMax;
   } else {
-    // keep the shot count of version 1, everything else starts fresh
-    shotCount = stored.magic == STORED_MAGIC_V1 ? stored.shotCount : INITIAL_SHOT_COUNT;
+    // keep what older versions stored, everything else starts with the defaults
+    bool v1 = stored.magic == STORED_MAGIC_V1, v2 = stored.magic == STORED_MAGIC_V2;
+    shotCount = v1 || v2 ? stored.shotCount : INITIAL_SHOT_COUNT;
+    if (v2) {
+      lastShotSeconds = stored.lastShotSeconds;
+      warmupSeconds = stored.warmupSeconds;
+    }
     saveStoredData();
   }
   Serial.println("Shot count is " + String(shotCount));
 }
 
 void saveStoredData() {
-  StoredData stored = {STORED_MAGIC, shotCount, lastShotSeconds, warmupSeconds};
+  StoredData stored = {STORED_MAGIC, shotCount, lastShotSeconds, warmupSeconds, brewTempMin, brewTempMax};
   EEPROM.put(0, stored);
   if (!EEPROM.commit()) {
     Serial.println("Saving data failed.");
@@ -200,6 +215,7 @@ void setupNetwork() {
   server.on("/api/status", HTTP_GET, handleStatusRequest);
   server.on("/api/history", HTTP_GET, handleHistoryRequest);
   server.on("/api/shot-count", HTTP_POST, handleShotCountRequest);
+  server.on("/api/brew-range", HTTP_POST, handleBrewRangeRequest);
 }
 
 void handleNetwork() {
@@ -231,7 +247,7 @@ void handleStatusRequest() {
            pumpRunning ? "true" : "false", pumpRunning ? millis() - pumpStartTime : 0, lastShotSeconds,
            (unsigned long)shotCount, (unsigned long)shotsSinceStart, warmingUp ? "true" : "false",
            warmingUp ? (millis() - warmupStartTime) / 1000 : 0, warmupSeconds, millis() / 1000,
-           BREW_TEMP_MIN, BREW_TEMP_MAX, TARGET_SHOT_MIN, TARGET_SHOT_MAX, PROGRESS_BAR_SECONDS);
+           brewTempMin, brewTempMax, TARGET_SHOT_MIN, TARGET_SHOT_MAX, PROGRESS_BAR_SECONDS);
   server.send(200, "application/json", json);
 }
 
@@ -258,21 +274,53 @@ void handleHistoryRequest() {
   server.send(200, "application/json", json);
 }
 
-// protected by the OTA password
-void handleShotCountRequest() {
+// settings are protected by the OTA password
+bool checkPassword() {
   if (server.arg("password") != OTA_PASSWORD) {
     server.send(403, "text/plain", "Wrong password.");
+    return false;
+  }
+  return true;
+}
+
+// a whole number from min to max, false if the argument is anything else
+bool parseNumberArg(const char *name, long min, long max, long &value) {
+  String text = server.arg(name);
+  value = text.toInt();
+  return text.length() > 0 && text.length() <= 9 && String(value) == text && value >= min && value <= max;
+}
+
+void handleShotCountRequest() {
+  if (!checkPassword()) {
     return;
   }
-  String count = server.arg("count");
-  if (count.length() == 0 || count.length() > 9 || count.toInt() < 0 || String(count.toInt()) != count) {
+  long count;
+  if (!parseNumberArg("count", 0, 999999999, count)) {
     server.send(400, "text/plain", "Invalid shot count.");
     return;
   }
-  shotCount = count.toInt();
+  shotCount = count;
   saveStoredData();
   Serial.println("Shot count set to " + String(shotCount));
   server.send(200, "text/plain", "Shot count set to " + String(shotCount) + ".");
+}
+
+void handleBrewRangeRequest() {
+  if (!checkPassword()) {
+    return;
+  }
+  long low, high;
+  if (!parseNumberArg("min", BREW_TEMP_LIMIT_MIN, BREW_TEMP_LIMIT_MAX, low) ||
+      !parseNumberArg("max", BREW_TEMP_LIMIT_MIN, BREW_TEMP_LIMIT_MAX, high) || low > high) {
+    server.send(400, "text/plain; charset=utf-8", "Invalid range, use " + String(BREW_TEMP_LIMIT_MIN) + " to " +
+                                                      String(BREW_TEMP_LIMIT_MAX) + " °C with the minimum not above the maximum.");
+    return;
+  }
+  brewTempMin = low;
+  brewTempMax = high;
+  saveStoredData();
+  Serial.println("Brew range set to " + String(brewTempMin) + "-" + String(brewTempMax) + " °C");
+  server.send(200, "text/plain; charset=utf-8", "Brew range set to " + String(brewTempMin) + "–" + String(brewTempMax) + " °C.");
 }
 
 /*
@@ -416,17 +464,17 @@ MachineStatus getMachineStatus() {
   }
   int delta;
   bool rising = !getHxTrend(delta) || delta >= TREND_THRESHOLD;
-  if (machine.hxTemp < BREW_TEMP_MIN || rising) {
+  if (machine.hxTemp < brewTempMin || rising) {
     return HEATING;
   }
-  if (machine.hxTemp > BREW_TEMP_MAX) {
+  if (machine.hxTemp > brewTempMax) {
     return COOLING;
   }
   return READY;
 }
 
 // the warm-up starts when the machine switches on with the hx temperature below the brew range and ends once the
-// temperature has overshot to WARMUP_PEAK_TEMP and fallen back to WARMUP_READY_TEMP
+// temperature has overshot to WARMUP_PEAK_TEMP and fallen back to the top of the brew range
 void updateWarmup() {
   static bool machineOn = false;
   if (!machineDataValid) {
@@ -439,7 +487,7 @@ void updateWarmup() {
   }
   if (!machineOn) {
     machineOn = true;
-    if (machine.hxTemp < BREW_TEMP_MIN) {
+    if (machine.hxTemp < brewTempMin) {
       warmingUp = true;
       warmupFromCold = machine.hxTemp < WARMUP_COLD_TEMP;
       warmupPeaked = false;
@@ -454,9 +502,9 @@ void updateWarmup() {
     warmupPeaked = true;
   }
   unsigned long seconds = (millis() - warmupStartTime) / 1000;
-  bool settled = warmupPeaked && machine.hxTemp <= WARMUP_READY_TEMP;
+  bool settled = warmupPeaked && machine.hxTemp <= brewTempMax;
   // fallback if the temperature never overshoots, e.g. when the machine was still warm
-  bool overdue = seconds > 2 * warmupSeconds && machine.hxTemp >= BREW_TEMP_MIN && machine.hxTemp <= BREW_TEMP_MAX;
+  bool overdue = seconds > 2 * warmupSeconds && machine.hxTemp >= brewTempMin && machine.hxTemp <= brewTempMax;
   if (settled || overdue) {
     warmingUp = false;
     Serial.println("Warm-up took " + String(seconds) + " seconds.");
@@ -485,7 +533,7 @@ void updateDisplay() {
   bool screensaver = !brewing && !warmingUp && millis() - lastActivityTime > SCREENSAVER_TIMEOUT;
   screensaverActive = screensaver;
   bool off = !pumpRunning && millis() - lastValidDataTime > DISPLAY_OFF_TIMEOUT;
-  bool outOfRange = machineDataValid && (machine.hxTemp < BREW_TEMP_MIN || machine.hxTemp > BREW_TEMP_MAX);
+  bool outOfRange = machineDataValid && (machine.hxTemp < brewTempMin || machine.hxTemp > brewTempMax);
   setDisplayPower(off, screensaver);
   if (off) {
     return;
@@ -601,7 +649,7 @@ void drawWarmupScreen() {
 
 // hx temperature outside the brew range after the warm-up, e.g. after a shot or after steaming
 void drawOutOfRangeScreen() {
-  printCentered(machine.hxTemp > BREW_TEMP_MAX ? "SETTLING" : "HEATING", 2, 7);
+  printCentered(machine.hxTemp > brewTempMax ? "SETTLING" : "HEATING", 2, 7);
   char text[8];
   snprintf(text, sizeof(text), "%d%c", machine.hxTemp, (char)247);
   printCentered(text, 4, 29);

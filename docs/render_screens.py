@@ -141,7 +141,7 @@ def warmup(d, hx, elapsed, expected):
 
 
 def out_of_range(d, hx):
-    centered(d, 7, 2, "SETTLING" if hx > 96 else "HEATING")
+    centered(d, 7, 2, "SETTLING" if hx > 94 else "HEATING")
     centered(d, 29, 4, f"{hx}{DEGREE}")
 
 

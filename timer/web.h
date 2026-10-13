@@ -53,12 +53,14 @@ svg text { fill: var(--muted); font-size: 10px; }
 .legend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
 .legend span::before { content: ""; display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; background: var(--c); }
 details summary { cursor: pointer; color: var(--muted); font-size: 14px; }
-form { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+form { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; align-items: center; }
+#settings .label { margin-top: 14px; }
+#password { width: 100%; margin-top: 12px; }
 input, button {
   font: inherit; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line);
   background: var(--bg); color: var(--text); min-width: 0; flex: 1;
 }
-button { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; flex: 0 0 auto; }
+button { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; flex: 0 0 auto; }
 footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 20px; }
 .hidden { display: none; }
 </style>
@@ -95,14 +97,21 @@ footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 2
   </div>
 
   <div class="card">
-    <details>
-      <summary>Set shot count</summary>
-      <form id="countForm">
-        <input name="count" type="number" min="0" inputmode="numeric" placeholder="Shot count" required>
-        <input name="password" type="password" placeholder="OTA password" required>
+    <details id="settings">
+      <summary>Settings</summary>
+      <input id="password" type="password" placeholder="OTA password" autocomplete="current-password">
+      <div class="label">Ready between (°C)</div>
+      <form data-path="/api/brew-range">
+        <input name="min" type="number" inputmode="numeric" required> – <input name="max" type="number" inputmode="numeric" required>
         <button>Save</button>
       </form>
-      <div class="sub" id="countResult"></div>
+      <div class="sub"></div>
+      <div class="label">Shot count</div>
+      <form data-path="/api/shot-count">
+        <input name="count" type="number" min="0" inputmode="numeric" required>
+        <button>Save</button>
+      </form>
+      <div class="sub"></div>
     </details>
   </div>
 
@@ -113,8 +122,11 @@ const $ = id => document.getElementById(id);
 const colors = { READY: 'var(--ready)', HEATING: 'var(--heating)', COOLING: 'var(--cooling)' };
 const deg = v => v + '<small>°C</small>';
 const clock = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+let last = null;
 
 function render(s) {
+  last = s;
+  prefillSettings();
   const data = s.status !== 'NO DATA';
   $('statusText').textContent = s.status;
   $('status').style.color = colors[s.status] || 'var(--off)';
@@ -165,7 +177,9 @@ function chart(h) {
     });
     return `<path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
   };
-  let svg = `<rect x="${L}" y="${y(96)}" width="${W - L - R}" height="${y(91) - y(96)}" fill="var(--band)"/>`;
+  // brew range, half a degree wider on each side since the machine reports whole degrees
+  const top = (last ? last.brewTempMax : 94) + .5, bottom = (last ? last.brewTempMin : 93) - .5;
+  let svg = `<rect x="${L}" y="${y(top)}" width="${W - L - R}" height="${y(bottom) - y(top)}" fill="var(--band)"/>`;
   for (let v = lo, step = hi - lo > 60 ? 20 : 10; v <= hi; v += step) {
     svg += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/>` +
            `<text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}°</text>`;
@@ -200,12 +214,20 @@ document.addEventListener('visibilitychange', () => {
 });
 startPolling();
 
-$('countForm').addEventListener('submit', async e => {
+// empty settings fields are prefilled with the current values, the forms share the password field
+function prefillSettings() {
+  if (!last) return;
+  const values = [last.brewTempMin, last.brewTempMax, last.shotCount];
+  document.querySelectorAll('#settings form input').forEach((input, i) => { if (!input.value) input.value = values[i]; });
+}
+document.querySelectorAll('#settings form').forEach(form => form.addEventListener('submit', async e => {
   e.preventDefault();
-  const response = await fetch('/api/shot-count', { method: 'POST', body: new URLSearchParams(new FormData(e.target)) });
-  $('countResult').textContent = await response.text();
-  if (response.ok) { e.target.reset(); pollStatus(); }
-});
+  const body = new URLSearchParams(new FormData(form));
+  body.set('password', $('password').value);
+  const response = await fetch(form.dataset.path, { method: 'POST', body });
+  form.nextElementSibling.textContent = await response.text();
+  if (response.ok) { pollStatus(); pollHistory(); }
+}));
 </script>
 </body>
 </html>

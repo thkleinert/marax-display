@@ -55,8 +55,9 @@ lifetime shot count on the right. Below it: the heat exchanger ("coffee")
 temperature in large digits, the steam boiler temperature under it, and the
 duration of the last shot.
 
-READY means more than "in range": the temperature has to be between 91 and
-96 °C **and** must have stopped rising over the last minute, so a heat
+READY means more than "in range": the temperature has to be in the brew
+range (93–94 °C by default, adjustable on the web page) **and** must have
+stopped rising over the last minute, so a heat
 exchanger that is still climbing doesn't count.
 
 The circle at the start of the status line is the heating element: filled
@@ -68,7 +69,7 @@ while it heats, hollow while it rests.
 
 <img align="left" src="docs/screens/settling.svg" width="300" alt="SETTLING with coffee temperature 98°" />
 
-When the coffee temperature leaves the 91–96 °C window, typically right
+When the coffee temperature leaves the brew range, typically right
 after a shot or after steaming, the screen shows only what matters now:
 **SETTLING** (above the window) or **HEATING** (below it) and the
 temperature, large and centered. It switches back to the normal screen as
@@ -87,8 +88,8 @@ settling, the full bar blinks. The web page shows the time left.
 
 After switching on, the heat exchanger overshoots before it settles. So
 the warm-up screen stays until the coffee temperature has reached 99 °C and
-fallen back to 94 °C. Passing through the brew range on the way up doesn't
-count.
+fallen back to the top of the brew range. Passing through the brew range on
+the way up doesn't count.
 
 There is nothing to configure: every cold start (coffee temperature below
 40 °C) is timed until it is ready and stored on the ESP, so the next
@@ -132,12 +133,12 @@ requests. It stops polling while the tab is in the background, so a
 forgotten tab doesn't keep the ESP busy. The history lives in the ESP's memory and starts fresh when the
 machine is switched off. It's a dashboard, not a log.
 
-### 🔢 A Shot Count That Survives Everything
+### 🔢 Settings That Survive Everything
 
-The shot count, the last shot time and the measured warm-up time are stored
-in the ESP's flash, so they survive power cuts and firmware updates. To
-correct the count, open **Set shot count** on the web page and confirm it
-with the OTA password.
+The shot count, the last shot time, the measured warm-up time and the brew
+range are stored in the ESP's flash, so they survive power cuts and
+firmware updates. To change the brew range or correct the shot count, open
+**Settings** on the web page and confirm with the OTA password.
 
 ### 🌙 Easy on the OLED
 
@@ -207,13 +208,14 @@ machine to start sending again.
 
 | Status | Condition |
 |---|---|
-| **HEATING** | during warm-up: before the coffee temperature has reached 99 °C. Afterwards: below 91 °C, rising by 2 °C or more over the last minute, or less than a minute of data yet |
-| **COOLING** | during warm-up: after reaching 99 °C, until it has fallen back to 94 °C. Afterwards: above 96 °C and not rising |
-| **READY** | after warm-up: 91–96 °C and not rising |
+| **HEATING** | during warm-up: before the coffee temperature has reached 99 °C. Afterwards: below the brew range, rising by 2 °C or more over the last minute, or less than a minute of data yet |
+| **COOLING** | during warm-up: after reaching 99 °C, until it has fallen back to the top of the brew range. Afterwards: above the brew range and not rising |
+| **READY** | after warm-up: in the brew range and not rising |
 | **NO DATA** | no valid line from the machine |
 
+The brew range is 93–94 °C by default and can be changed on the web page.
 The warm-up starts when the machine sends data with the coffee temperature
-below 91 °C. If it never reaches 99 °C, for example because the machine was
+below the brew range. If it never reaches 99 °C, for example because the machine was
 still warm, it ends after twice the expected time once the temperature is
 in the brew range.
 
@@ -292,7 +294,7 @@ arduino-cli upload -b esp8266:esp8266:nodemcuv2 -p <ESP IP> --protocol network \
 ```
 
 In the Arduino IDE, pick `marax-timer` under *Tools > Port*. Updates keep
-the stored shot count, last shot time and warm-up time.
+the stored shot count, last shot time, warm-up time and brew range.
 
 > **macOS firewall:** if the upload authenticates and then fails with
 > `No response from device`, the firewall blocked the ESP's connection back
@@ -312,11 +314,11 @@ Everything lives in constants at the top of
 | `PROGRESS_BAR_SECONDS` | 40 s | Time for a full brew bar |
 | `MIN_SHOT_SECONDS` | 20 s | Shorter pump runs don't count as shots |
 | `BREW_SCREEN_DELAY` | 0.5 s | Pump time before the brew screen shows |
-| `BREW_TEMP_MIN` / `BREW_TEMP_MAX` | 91 / 96 °C | Coffee temperature range for READY |
+| `DEFAULT_BREW_TEMP_MIN` / `DEFAULT_BREW_TEMP_MAX` | 93 / 94 °C | Brew range for READY until it is changed on the web page |
 | `TREND_THRESHOLD` | 2 °C | Change per minute that counts as rising |
 | `WARMUP_SECONDS` | 20 min | Expected warm-up until a cold start has been measured |
 | `WARMUP_COLD_TEMP` | 40 °C | Warm-ups starting below this are measured |
-| `WARMUP_PEAK_TEMP` / `WARMUP_READY_TEMP` | 99 / 94 °C | The warm-up ends after the coffee temperature reached the first and fell back to the second |
+| `WARMUP_PEAK_TEMP` | 99 °C | The warm-up ends after the coffee temperature reached this and fell back to the top of the brew range |
 | `MACHINE_OFF_TIMEOUT` | 20 s | Data gap that counts as switching off; shorter gaps don't interrupt the warm-up |
 | `SCREENSAVER_TIMEOUT` | 15 min | Time without pump activity until the dimmed screensaver |
 | `SCREENSAVER_WAKE_SECONDS` | 10 s | Shorter pump runs during the screensaver return to it afterwards |
@@ -336,13 +338,14 @@ setup:
 | `GET /api/status` | Status, temperatures, heater, mode, pump and brew time, last shot, shot counts, warm-up progress |
 | `GET /api/history` | Coffee and steam temperature every 10 s for the last hour (oldest first, `0` = no data) and the recent shots |
 | `POST /api/shot-count` | Sets the shot count; form fields `count` and `password` (the OTA password) |
+| `POST /api/brew-range` | Sets the brew range in °C; form fields `min`, `max` and `password` |
 
 ```bash
 curl http://marax-timer.local/api/status
 ```
 
-The API is plain HTTP on your local network. Only setting the shot count
-needs the password.
+The API is plain HTTP on your local network. Only the settings need the
+password.
 
 ---
 
