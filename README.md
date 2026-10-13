@@ -64,6 +64,18 @@ while it heats, hollow while it rests.
 
 <br clear="right" />
 
+### 🌡️ Out of the Window, Nothing Else Matters
+
+<img align="left" src="docs/screens/settling.svg" width="300" alt="SETTLING with coffee temperature 98°" />
+
+When the coffee temperature leaves the 91–96 °C window, typically right
+after a shot or after steaming, the screen shows only what matters now:
+**SETTLING** (above the window) or **HEATING** (below it) and the
+temperature, large and centered. It switches back to the normal screen as
+soon as the temperature is in the window again.
+
+<br clear="left" />
+
 ### 🔥 Warm-up Countdown That Learns
 
 <img align="left" src="docs/screens/warmup.svg" width="300" alt="Warm-up screen" />

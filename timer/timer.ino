@@ -475,6 +475,7 @@ void updateDisplay() {
   bool brewing = pumpRunning && millis() - pumpStartTime >= BREW_SCREEN_DELAY;
   bool screensaver = !pumpRunning && !warmingUp && millis() - pumpLastActiveTime > SCREENSAVER_TIMEOUT;
   bool off = !pumpRunning && millis() - lastValidDataTime > DISPLAY_OFF_TIMEOUT;
+  bool outOfRange = machineDataValid && (machine.hxTemp < BREW_TEMP_MIN || machine.hxTemp > BREW_TEMP_MAX);
   setDisplayPower(off, screensaver);
   if (off) {
     return;
@@ -487,6 +488,8 @@ void updateDisplay() {
     drawWarmupScreen();
   } else if (screensaver) {
     drawScreensaver();
+  } else if (outOfRange) {
+    drawOutOfRangeScreen();
   } else {
     drawIdleScreen();
   }
@@ -574,10 +577,8 @@ void drawStatusLine(MachineStatus status) {
 void drawWarmupScreen() {
   if (machineDataValid) {
     char text[8];
-    int length = snprintf(text, sizeof(text), "%d%c", machine.hxTemp, (char)247);
-    display.setTextSize(4);
-    display.setCursor((display.width() - (length * 24 - 4)) / 2, 10); // centered, the last 4 px of a character are spacing
-    display.print(text);
+    snprintf(text, sizeof(text), "%d%c", machine.hxTemp, (char)247);
+    printCentered(text, 4, 10);
   }
 
   unsigned long elapsed = (millis() - warmupStartTime) / 1000;
@@ -585,6 +586,20 @@ void drawWarmupScreen() {
   if (elapsed < warmupSeconds || millis() / 500 % 2) {
     display.fillRect(2, 54, min(elapsed, warmupSeconds) * 124 / warmupSeconds, 8, SSD1306_WHITE);
   }
+}
+
+// hx temperature outside the brew range after the warm-up, e.g. after a shot or after steaming
+void drawOutOfRangeScreen() {
+  printCentered(machine.hxTemp > BREW_TEMP_MAX ? "SETTLING" : "HEATING", 2, 7);
+  char text[8];
+  snprintf(text, sizeof(text), "%d%c", machine.hxTemp, (char)247);
+  printCentered(text, 4, 29);
+}
+
+void printCentered(const char *text, uint8_t size, int16_t y) {
+  display.setTextSize(size);
+  display.setCursor((display.width() - ((int)strlen(text) * 6 - 1) * size) / 2, y); // the last column of a character is spacing
+  display.print(text);
 }
 
 // status and hx temperature bouncing around the screen to prevent burn-in

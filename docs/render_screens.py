@@ -129,11 +129,19 @@ def idle(d, status, heating, hx, steam, last, count):
     d.text(0, 48, 2, f"{steam}{DEGREE}")
 
 
+def centered(d, y, size, text):
+    d.text((WIDTH - (len(text) * 6 - 1) * size) // 2, y, size, text)
+
+
 def warmup(d, hx, elapsed, expected):
-    text = f"{hx}{DEGREE}"
-    d.text((WIDTH - (len(text) * 24 - 4)) // 2, 10, 4, text)
+    centered(d, 10, 4, f"{hx}{DEGREE}")
     d.draw_rect(0, 52, 128, 12)
     d.fill_rect(2, 54, min(elapsed, expected) * 124 // expected, 8)
+
+
+def out_of_range(d, hx):
+    centered(d, 7, 2, "SETTLING" if hx > 96 else "HEATING")
+    centered(d, 29, 4, f"{hx}{DEGREE}")
 
 
 def brew(d, elapsed_ms, target=(25, 35), bar_seconds=40):
@@ -161,6 +169,7 @@ def main():
     screens = {
         "ready": (lambda d: idle(d, "READY", False, 93, 124, 28, 5437), bright),
         "warmup": (lambda d: warmup(d, 71, 520, 1260), bright),
+        "settling": (lambda d: out_of_range(d, 98), bright),
         "brew": (lambda d: brew(d, 21400), bright),
         "screensaver": (lambda d: screensaver(d, 23, 14, "READY", 93), dimmed),
     }
