@@ -134,7 +134,8 @@ def centered(d, y, size, text):
 
 
 def warmup(d, hx, elapsed, expected):
-    centered(d, 10, 4, f"{hx}{DEGREE}")
+    centered(d, 3, 2, "HEATING")
+    centered(d, 23, 3, f"{hx}{DEGREE}")
     d.draw_rect(0, 52, 128, 12)
     d.fill_rect(2, 54, min(elapsed, expected) * 124 // expected, 8)
 

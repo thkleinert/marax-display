@@ -20,7 +20,7 @@ and takes firmware updates. No cloud, no database, no app.
 <br />
 
 <img src="docs/screens/ready.svg" width="270" alt="Idle screen: READY, coffee 93°, steam 124°, last shot 28 s, 5437 shots" />&nbsp;
-<img src="docs/screens/warmup.svg" width="270" alt="Warm-up screen: coffee temperature 71° and a progress bar" />&nbsp;
+<img src="docs/screens/warmup.svg" width="270" alt="Warm-up screen: HEATING, coffee temperature 71° and a progress bar" />&nbsp;
 <img src="docs/screens/brew.svg" width="270" alt="Brew screen: 21 seconds with progress bar and target zone" />
 
 </div>
@@ -80,13 +80,13 @@ soon as the temperature is in the window again.
 
 <img align="left" src="docs/screens/warmup.svg" width="300" alt="Warm-up screen" />
 
-Switch the machine on and the display shows just two things: the coffee
-temperature, large, and a progress bar towards ready, in the same style as
-the shot timer. Once the expected time has passed but the heat exchanger is
-still settling, the full bar blinks. The web page shows the time left.
+Switch the machine on and the display shows **HEATING**, the coffee
+temperature and a progress bar towards ready, in the same style as the shot
+timer. Once the expected time has passed but the heat exchanger is still
+settling, the full bar blinks. The web page shows the time left.
 
 After switching on, the heat exchanger overshoots before it settles. So
-the warm-up only ends once the coffee temperature has reached 99 °C and
+the warm-up screen stays until the coffee temperature has reached 99 °C and
 fallen back to 94 °C. Passing through the brew range on the way up doesn't
 count.
 

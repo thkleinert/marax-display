@@ -573,12 +573,13 @@ void drawStatusLine(MachineStatus status) {
   display.print(count);
 }
 
-// big hx temperature and a progress bar like on the brew screen, the full bar blinks once the expected time has passed
+// hx temperature and a progress bar like on the brew screen, the full bar blinks once the expected time has passed
 void drawWarmupScreen() {
+  printCentered("HEATING", 2, 3);
   if (machineDataValid) {
     char text[8];
     snprintf(text, sizeof(text), "%d%c", machine.hxTemp, (char)247);
-    printCentered(text, 4, 10);
+    printCentered(text, 3, 23);
   }
 
   unsigned long elapsed = (millis() - warmupStartTime) / 1000;
