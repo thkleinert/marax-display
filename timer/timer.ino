@@ -8,7 +8,8 @@ const uint8_t PIN_OLED_SCL = 0;    // [D3]
 // settings
 const unsigned long SCREENSAVER_TIMEOUT = 15UL * 60 * 1000; // ms without pump activity until the screensaver starts
 const unsigned long SCREENSAVER_STEP_INTERVAL = 500;        // ms between screensaver movements
-const unsigned long SCREENSAVER_WAKE_SECONDS = 10;          // shorter pump runs during the screensaver don't end it
+const unsigned long SCREENSAVER_WAKE_SECONDS = 10;          // shorter pump runs during the screensaver end it only briefly
+const unsigned long SCREENSAVER_SHORT_TIMEOUT = 5UL * 60 * 1000; // ms until the screensaver returns after such a short run
 const unsigned long DISPLAY_OFF_TIMEOUT = 10UL * 60 * 1000; // ms without machine data until the display switches off
 const unsigned long DISPLAY_INTERVAL = 100;                 // ms between display refreshes
 const unsigned long PUMP_STOP_DELAY = 500;                  // ms the reed switch has to be open before the pump counts as stopped
@@ -16,6 +17,7 @@ const unsigned long MACHINE_TIMEOUT = 5000;                 // ms without serial
 const unsigned long MACHINE_OFF_TIMEOUT = 20000;            // ms without machine data until it counts as switched off
 const unsigned long BREW_SCREEN_DELAY = 500;                // ms the pump has to run before the brew screen shows
 const unsigned long MIN_SHOT_SECONDS = 20;                  // shorter pump runs are flushes, not shots
+const unsigned long SHOT_HOLD_TIME = 5000;                  // ms the brew screen keeps showing the time after a shot
 const unsigned long TARGET_SHOT_MIN = 25;                   // s, start of the target zone on the brew progress bar
 const unsigned long TARGET_SHOT_MAX = 35;                   // s, end of the target zone
 const unsigned long PROGRESS_BAR_SECONDS = 40;              // s, a full progress bar
@@ -68,7 +70,10 @@ unsigned long pumpLastActiveTime = 0;
 unsigned long lastActivityTime = 0; // end of the last pump run that counts as activity for the screensaver
 bool screensaverActive = false;
 bool pumpStartedInScreensaver = false;
+unsigned long screensaverTimeout = SCREENSAVER_TIMEOUT; // shorter after a short pump run woke the screensaver
 unsigned long lastShotSeconds = 0;
+bool shotEnded = false; // a shot has ended since the ESP started, the brew screen holds its time for SHOT_HOLD_TIME
+unsigned long shotEndTime = 0;
 uint32_t shotCount = 0;
 uint32_t shotsSinceStart = 0; // since the ESP started, usually since switching on the machine
 
@@ -389,12 +394,18 @@ void updatePump() {
     pumpRunning = false;
     unsigned long seconds = (pumpLastActiveTime - pumpStartTime) / 1000;
     Serial.println("Pump stopped after " + String(seconds) + " seconds.");
-    // short runs like flushes or the boiler refill return to the screensaver
-    if (!pumpStartedInScreensaver || seconds >= SCREENSAVER_WAKE_SECONDS) {
-      lastActivityTime = pumpLastActiveTime;
+    // short runs during the screensaver are either the boiler refill or a flush before a shot, they can't be told
+    // apart, so they wake the display but the screensaver returns sooner, only longer runs restore the full timeout
+    if (seconds >= SCREENSAVER_WAKE_SECONDS) {
+      screensaverTimeout = SCREENSAVER_TIMEOUT;
+    } else if (pumpStartedInScreensaver) {
+      screensaverTimeout = SCREENSAVER_SHORT_TIMEOUT;
     }
+    lastActivityTime = pumpLastActiveTime;
     if (seconds >= MIN_SHOT_SECONDS) {
       lastShotSeconds = seconds;
+      shotEnded = true;
+      shotEndTime = now;
       shotCount++;
       shotsSinceStart++;
       saveStoredData();
@@ -530,7 +541,8 @@ const char *getStatusText(MachineStatus status) {
 void updateDisplay() {
   // short pump runs like the boiler refill don't switch to the brew screen
   bool brewing = pumpRunning && millis() - pumpStartTime >= BREW_SCREEN_DELAY;
-  bool screensaver = !brewing && !warmingUp && millis() - lastActivityTime > SCREENSAVER_TIMEOUT;
+  bool holdingShot = !pumpRunning && shotEnded && millis() - shotEndTime < SHOT_HOLD_TIME;
+  bool screensaver = !brewing && !holdingShot && !warmingUp && millis() - lastActivityTime > screensaverTimeout;
   screensaverActive = screensaver;
   bool off = !pumpRunning && millis() - lastValidDataTime > DISPLAY_OFF_TIMEOUT;
   bool outOfRange = machineDataValid && (machine.hxTemp < brewTempMin || machine.hxTemp > brewTempMax);
@@ -541,7 +553,9 @@ void updateDisplay() {
 
   display.clearDisplay();
   if (brewing) {
-    drawBrewScreen();
+    drawBrewScreen(true);
+  } else if (holdingShot) {
+    drawBrewScreen((millis() - shotEndTime) / 300 % 2 == 0); // the frozen time blinks
   } else if (warmingUp) {
     drawWarmupScreen();
   } else if (screensaver) {
@@ -567,12 +581,15 @@ void setDisplayPower(bool off, bool dimmed) {
   }
 }
 
-// big timer and a progress bar with the target zone while the pump runs
-void drawBrewScreen() {
-  unsigned long elapsed = millis() - pumpStartTime;
-  display.setTextSize(6);
-  display.setCursor(31, 0);
-  display.printf("%02lu", min(elapsed / 1000, 99UL));
+// big timer and a progress bar with the target zone while the pump runs and frozen for a while after a shot,
+// the time stops counting once the reed switch opens so it matches the stored shot time
+void drawBrewScreen(bool showTime) {
+  unsigned long elapsed = pumpLastActiveTime - pumpStartTime;
+  if (showTime) {
+    display.setTextSize(6);
+    display.setCursor(31, 0);
+    display.printf("%02lu", min(elapsed / 1000, 99UL));
+  }
 
   const int16_t barX = 2, barWidth = 124;
   display.drawRect(0, 52, 128, 12, SSD1306_WHITE);

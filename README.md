@@ -109,7 +109,8 @@ the filled bar.
 
 Pump runs of 20 seconds or more count as a shot: they update the last shot
 time and the shot counter. Shorter runs, like flushes and the boiler refill,
-don't.
+don't. After a shot, the screen holds its final time for 5 seconds, blinking,
+before it moves on.
 
 <br clear="right" />
 
@@ -143,9 +144,9 @@ firmware updates. To change the brew range or correct the shot count, open
 ### 🌙 Easy on the OLED
 
 OLEDs burn in. After 15 minutes without pump activity, the display dims and the
-status and temperature drift slowly across the screen. Short pump runs under
-10 seconds, like a flush or the boiler refill, don't end it: the shot timer
-shows while the pump runs, then the screensaver returns. After 10 minutes
+status and temperature drift slowly across the screen. Any pump run wakes
+it, but runs under 10 seconds, like a flush or the boiler refill, bring the
+screensaver back after only 5 minutes. After 10 minutes
 without data from the machine, the display switches off completely, and it
 comes back on its own when the machine does.
 
@@ -313,6 +314,7 @@ Everything lives in constants at the top of
 | `TARGET_SHOT_MIN` / `TARGET_SHOT_MAX` | 25 / 35 s | Target zone markers on the brew bar |
 | `PROGRESS_BAR_SECONDS` | 40 s | Time for a full brew bar |
 | `MIN_SHOT_SECONDS` | 20 s | Shorter pump runs don't count as shots |
+| `SHOT_HOLD_TIME` | 5 s | Time the brew screen holds the final time after a shot |
 | `BREW_SCREEN_DELAY` | 0.5 s | Pump time before the brew screen shows |
 | `DEFAULT_BREW_TEMP_MIN` / `DEFAULT_BREW_TEMP_MAX` | 93 / 94 °C | Brew range for READY until it is changed on the web page |
 | `TREND_THRESHOLD` | 2 °C | Change per minute that counts as rising |
@@ -321,7 +323,8 @@ Everything lives in constants at the top of
 | `WARMUP_PEAK_TEMP` | 99 °C | The warm-up ends after the coffee temperature reached this and fell back to the top of the brew range |
 | `MACHINE_OFF_TIMEOUT` | 20 s | Data gap that counts as switching off; shorter gaps don't interrupt the warm-up |
 | `SCREENSAVER_TIMEOUT` | 15 min | Time without pump activity until the dimmed screensaver |
-| `SCREENSAVER_WAKE_SECONDS` | 10 s | Shorter pump runs during the screensaver return to it afterwards |
+| `SCREENSAVER_WAKE_SECONDS` | 10 s | Shorter pump runs during the screensaver wake it only for `SCREENSAVER_SHORT_TIMEOUT` |
+| `SCREENSAVER_SHORT_TIMEOUT` | 5 min | Time until the screensaver returns after such a short run |
 | `DISPLAY_OFF_TIMEOUT` | 10 min | Time without machine data until the display switches off |
 | `INITIAL_SHOT_COUNT` | 5432 | Shot count on the very first start |
 | `HOSTNAME` | `marax-timer` | Network name for the web page and OTA |
