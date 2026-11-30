@@ -32,6 +32,8 @@ const unsigned long WARMUP_SECONDS = 30UL * 60;             // s, expected warm-
 const unsigned long WARMUP_SECONDS_MIN = 15UL * 60;         // s, measured warm-up times outside this range are not used
 const unsigned long WARMUP_SECONDS_MAX = 45UL * 60;         // s
 const int WARMUP_COLD_TEMP = 40;                            // °C, warm-ups starting below this hx temperature are measured
+const uint8_t WARMUP_START_READINGS = 3;                    // readings after switching on whose median decides on a warm-up
+const unsigned long WARMUP_RTC_INTERVAL = 5000;             // ms between saves of the warm-up progress to the RTC memory
 const unsigned long HISTORY_INTERVAL = 10000;               // ms between temperature samples for the chart on the web page
 const uint16_t HISTORY_SAMPLES = 360;                       // samples kept, 360 * 10 s covers the last hour
 const uint8_t RECENT_SHOTS = 10;                            // shots kept for the chart on the web page
@@ -49,19 +51,12 @@ const char *HOSTNAME = "marax-timer";                       // network name for 
 #include <Wire.h>
 #include "secrets.h" // copy secrets.h.example to secrets.h and fill in your credentials
 #include "web.h"
-#include "warmup.h" // end of the warm-up after switching on
+#include "warmup.h"  // end of the warm-up after switching on
+#include "machine.h" // parser of the machine's serial output
 
-// latest data from the machine's serial output, e.g. "C1.06,116,124,093,0840,1,0"
-struct MachineData {
-  char mode;             // 'C' = coffee priority, 'V' = steam (vapour) priority
-  int steamTemp;         // °C
-  int targetSteamTemp;   // °C
-  int hxTemp;            // heat exchanger temperature, °C
-  int fastHeatCountdown; // s
-  bool heating;          // heating element on
-};
 MachineData machine;
 bool machineDataValid = false;
+uint32_t machineReadings = 0; // valid lines received, tells a new reading apart from the held one
 unsigned long lastMachineDataTime = 0;
 unsigned long lastValidDataTime = 0;
 
@@ -89,6 +84,19 @@ bool warmupFromCold = false;
 warmup::Tracker warmupTracker; // detects the end of the warm-up, see warmup.h
 unsigned long warmupStartTime = 0;
 unsigned long warmupSeconds = WARMUP_SECONDS;
+bool warmupDecided = false; // whether it has been decided since switching on if the machine warms up
+
+// warm-up state kept in the RTC memory across restarts of the ESP, see restoreWarmup()
+struct RtcWarmup {
+  uint32_t magic;
+  uint32_t warmingUp;
+  uint32_t fromCold;
+  uint32_t peaked;
+  uint32_t elapsed; // ms since the warm-up started
+  uint32_t checksum;
+};
+const uint32_t RTC_MAGIC = 0x4D525857; // "MRXW"
+const uint32_t RTC_OFFSET = 64;        // in 4-byte blocks, OTA uses the first 32 blocks of the RTC user memory
 
 // hx temperature history for the trend, a ring buffer
 int hxHistory[TREND_SAMPLES];
@@ -145,6 +153,7 @@ void setup() {
   display.display();
 
   loadStoredData();
+  restoreWarmup();
   setupNetwork();
 
   // 0x11 is XON, which asks the machine to (re)start sending its status
@@ -349,6 +358,7 @@ void readMachineSerial() {
       length = 0;
       if (parseMachineLine(line, machine)) {
         machineDataValid = true;
+        machineReadings++;
         lastValidDataTime = millis();
       } else {
         Serial.println("Machine serial output invalid: " + String(line));
@@ -365,20 +375,6 @@ void readMachineSerial() {
     Serial.println("Request serial output of the machine.");
     machineSerial.write(0x11);
   }
-}
-
-// format: <mode><firmware version>,<steam temp>,<target steam temp>,<hx temp>,<fast heat countdown>,<heating>[,...]
-bool parseMachineLine(const char *line, MachineData &data) {
-  MachineData parsed;
-  int heating;
-  int fields = sscanf(line, "%c%*[^,],%d,%d,%d,%d,%d", &parsed.mode, &parsed.steamTemp,
-                      &parsed.targetSteamTemp, &parsed.hxTemp, &parsed.fastHeatCountdown, &heating);
-  if (fields != 6) {
-    return false;
-  }
-  parsed.heating = heating == 1;
-  data = parsed;
-  return true;
 }
 
 /*
@@ -491,25 +487,45 @@ MachineStatus getMachineStatus() {
 }
 
 // the warm-up starts when the machine switches on with the hx temperature below the brew range and ends once the
-// temperature has settled in the band from the bottom of the brew range to one degree above its top, see warmup.h
+// temperature has settled in the band from the bottom of the brew range to one degree above its top, see warmup.h;
+// the start is decided on the median of the first readings, so a single garbled line can't start or skip it
 void updateWarmup() {
-  static bool machineOn = false;
+  static uint32_t lastReading = 0;
+  static int startTemps[WARMUP_START_READINGS];
+  static uint8_t startCount = 0;
+  static unsigned long lastRtcSaveTime = 0;
   if (!machineDataValid) {
     // short gaps in the serial data don't count as switching off
-    if (machineOn && millis() - lastValidDataTime > MACHINE_OFF_TIMEOUT) {
-      machineOn = false;
+    if ((warmupDecided || startCount > 0) && millis() - lastValidDataTime > MACHINE_OFF_TIMEOUT) {
+      warmupDecided = false;
+      startCount = 0;
       warmingUp = false;
+      clearRtcWarmup();
     }
     return;
   }
-  if (!machineOn) {
-    machineOn = true;
-    if (machine.hxTemp < brewTempMin) {
+  if (machineReadings == lastReading) {
+    return;
+  }
+  lastReading = machineReadings;
+
+  if (!warmupDecided) {
+    startTemps[startCount++] = machine.hxTemp;
+    if (startCount < WARMUP_START_READINGS) {
+      return;
+    }
+    startCount = 0;
+    warmupDecided = true;
+    int hx = medianOf3(startTemps[0], startTemps[1], startTemps[2]);
+    if (hx < brewTempMin) {
       warmingUp = true;
-      warmupFromCold = machine.hxTemp < WARMUP_COLD_TEMP;
+      warmupFromCold = hx < WARMUP_COLD_TEMP;
       warmupTracker.reset();
       warmupStartTime = millis();
+      Serial.println("Warm-up started at " + String(hx) + " °C.");
     }
+    saveRtcWarmup();
+    lastRtcSaveTime = millis();
   }
   if (!warmingUp) {
     return;
@@ -517,6 +533,7 @@ void updateWarmup() {
 
   if (warmupTracker.update(machine.hxTemp, brewTempMin, brewTempMax + 1, millis())) {
     warmingUp = false;
+    saveRtcWarmup();
     unsigned long seconds = (millis() - warmupStartTime) / 1000;
     Serial.println("Warm-up took " + String(seconds) + " seconds.");
     // only a cold start that overshot as usual measures the warm-up time; a shot during the warm-up or a
@@ -525,6 +542,59 @@ void updateWarmup() {
       warmupSeconds = seconds;
       saveStoredData();
     }
+  } else if (millis() - lastRtcSaveTime >= WARMUP_RTC_INTERVAL) {
+    saveRtcWarmup();
+    lastRtcSaveTime = millis();
+  }
+}
+
+/*
+ * Warm-up state in the RTC memory
+ *
+ * The RTC memory survives a restart of the ESP (OTA update, crash, watchdog) but not a power cut. The ESP gets its
+ * power from the machine, so valid data there means the machine was already on: a restart then resumes a running
+ * warm-up, and doesn't start one on a machine that was already warm, e.g. below the brew range right after a shot.
+ * Without valid data the machine was just switched on and the first readings decide.
+ */
+uint32_t rtcChecksum(const RtcWarmup &rtc) {
+  const uint32_t *words = (const uint32_t *)&rtc;
+  uint32_t checksum = 0x5A17C0DE;
+  for (size_t i = 0; i < offsetof(RtcWarmup, checksum) / sizeof(uint32_t); i++) {
+    checksum = ((checksum << 5) | (checksum >> 27)) ^ words[i];
+  }
+  return checksum;
+}
+
+void saveRtcWarmup() {
+  RtcWarmup rtc = {RTC_MAGIC, warmingUp, warmupFromCold, warmupTracker.peaked,
+                   warmingUp ? millis() - warmupStartTime : 0, 0};
+  rtc.checksum = rtcChecksum(rtc);
+  ESP.rtcUserMemoryWrite(RTC_OFFSET, (uint32_t *)&rtc, sizeof(rtc));
+}
+
+void clearRtcWarmup() {
+  RtcWarmup rtc = {};
+  ESP.rtcUserMemoryWrite(RTC_OFFSET, (uint32_t *)&rtc, sizeof(rtc));
+}
+
+void restoreWarmup() {
+  RtcWarmup rtc;
+  if (!ESP.rtcUserMemoryRead(RTC_OFFSET, (uint32_t *)&rtc, sizeof(rtc)) || rtc.magic != RTC_MAGIC ||
+      rtc.checksum != rtcChecksum(rtc)) {
+    Serial.println("Switched on, the first readings decide on a warm-up.");
+    return;
+  }
+  warmupDecided = true;
+  if (rtc.warmingUp) {
+    // the elapsed time and the peak are kept, the settle time in the band starts again
+    warmingUp = true;
+    warmupFromCold = rtc.fromCold;
+    warmupTracker.reset();
+    warmupTracker.peaked = rtc.peaked;
+    warmupStartTime = millis() - rtc.elapsed;
+    Serial.println("Restarted during the warm-up, resuming it.");
+  } else {
+    Serial.println("Restarted with the machine on, no warm-up.");
   }
 }
 

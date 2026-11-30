@@ -220,15 +220,28 @@ machine to start sending again.
 | **NO DATA** | no valid line from the machine |
 
 The brew range is 93–94 °C by default and can be changed on the web page.
-The warm-up starts when the machine sends data with the coffee temperature
-below the brew range and ends as described under
+The warm-up starts when the machine is switched on with the coffee
+temperature below the brew range (the median of the first three lines
+decides) and ends as described under
 [Warm-up Countdown That Learns](#-warm-up-countdown-that-learns). That rule
-lives in `timer/warmup.h`, free of Arduino code, and is tested on a computer
-against recorded warm-ups:
+lives in `timer/warmup.h`, the parser in `timer/machine.h`, both free of
+Arduino code and tested on a computer, the rule against recorded warm-ups:
 
 ```bash
 g++ -std=c++17 -I timer test/warmup_test.cpp -o /tmp/warmup_test && /tmp/warmup_test
+g++ -std=c++17 -I timer test/machine_test.cpp -o /tmp/machine_test && /tmp/machine_test
 ```
+
+Lines whose fields don't have the machine's fixed widths are dropped.
+SoftwareSerial can lose a byte while WiFi is busy, and the first line after
+a restart usually starts mid-line; without the check, `096` could read as
+6 °C or the countdown `0840` as an 840 °C coffee temperature.
+
+The warm-up state is also kept in the ESP's RTC memory, which survives a
+restart (OTA update, crash) but not a power cut. As the ESP gets its power
+from the machine, a restart resumes a running warm-up, keeping its elapsed
+time and whether it has overshot, and doesn't start a new one on a machine
+that was already on, even if it is just below the brew range after a shot.
 
 ---
 
