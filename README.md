@@ -87,14 +87,19 @@ timer. Once the expected time has passed but the heat exchanger is still
 settling, the full bar blinks. The web page shows the time left.
 
 After switching on, the heat exchanger overshoots before it settles. So
-the warm-up screen stays until the coffee temperature has reached 99 °C and
-fallen back to the top of the brew range. Passing through the brew range on
-the way up doesn't count.
+the warm-up screen stays until the coffee temperature has overshot to at
+least 97 °C and then stayed for 2 minutes in the band from the bottom of the
+brew range to one degree above its top (93–95 °C by default). Passing through
+the brew range on the way up doesn't count. If it never overshoots, because
+the machine was still warm or the ESP restarted during a warm-up, 5 minutes
+in that band end it instead. Dips out of the band shorter than 10 s are
+ignored.
 
 There is nothing to configure: every cold start (coffee temperature below
 40 °C) is timed until it is ready and stored on the ESP, so the next
 countdown uses your machine's real warm-up time. Until the first one has
-been measured, it assumes 20 minutes.
+been measured, it assumes 30 minutes. Measured times outside 15–45 minutes,
+which only a shot or a restart during the warm-up can produce, are ignored.
 
 <br clear="left" />
 
@@ -209,16 +214,21 @@ machine to start sending again.
 
 | Status | Condition |
 |---|---|
-| **HEATING** | during warm-up: before the coffee temperature has reached 99 °C. Afterwards: below the brew range, rising by 2 °C or more over the last minute, or less than a minute of data yet |
-| **COOLING** | during warm-up: after reaching 99 °C, until it has fallen back to the top of the brew range. Afterwards: above the brew range and not rising |
+| **HEATING** | during warm-up: before the coffee temperature has reached 97 °C. Afterwards: below the brew range, rising by 2 °C or more over the last minute, or less than a minute of data yet |
+| **COOLING** | during warm-up: after reaching 97 °C, until the warm-up has ended. Afterwards: above the brew range and not rising |
 | **READY** | after warm-up: in the brew range and not rising |
 | **NO DATA** | no valid line from the machine |
 
 The brew range is 93–94 °C by default and can be changed on the web page.
 The warm-up starts when the machine sends data with the coffee temperature
-below the brew range. If it never reaches 99 °C, for example because the machine was
-still warm, it ends after twice the expected time once the temperature is
-in the brew range.
+below the brew range and ends as described under
+[Warm-up Countdown That Learns](#-warm-up-countdown-that-learns). That rule
+lives in `timer/warmup.h`, free of Arduino code, and is tested on a computer
+against recorded warm-ups:
+
+```bash
+g++ -std=c++17 -I timer test/warmup_test.cpp -o /tmp/warmup_test && /tmp/warmup_test
+```
 
 ---
 
@@ -318,9 +328,12 @@ Everything lives in constants at the top of
 | `BREW_SCREEN_DELAY` | 0.5 s | Pump time before the brew screen shows |
 | `DEFAULT_BREW_TEMP_MIN` / `DEFAULT_BREW_TEMP_MAX` | 93 / 94 °C | Brew range for READY until it is changed on the web page |
 | `TREND_THRESHOLD` | 2 °C | Change per minute that counts as rising |
-| `WARMUP_SECONDS` | 20 min | Expected warm-up until a cold start has been measured |
+| `WARMUP_SECONDS` | 30 min | Expected warm-up until a cold start has been measured |
+| `WARMUP_SECONDS_MIN` / `WARMUP_SECONDS_MAX` | 15 / 45 min | Measured warm-up times outside this range are not used |
 | `WARMUP_COLD_TEMP` | 40 °C | Warm-ups starting below this are measured |
-| `WARMUP_PEAK_TEMP` | 99 °C | The warm-up ends after the coffee temperature reached this and fell back to the top of the brew range |
+| `warmup::PEAK_TEMP` | 97 °C | Overshoot after switching on (in `warmup.h`) |
+| `warmup::SETTLE_AFTER_PEAK` / `SETTLE_NO_PEAK` | 2 / 5 min | Time in the band that ends the warm-up with / without the overshoot |
+| `warmup::BAND_GRACE` | 10 s | Shorter dips out of the band don't restart that time |
 | `MACHINE_OFF_TIMEOUT` | 20 s | Data gap that counts as switching off; shorter gaps don't interrupt the warm-up |
 | `SCREENSAVER_TIMEOUT` | 15 min | Time without pump activity until the dimmed screensaver |
 | `SCREENSAVER_WAKE_SECONDS` | 10 s | Shorter pump runs during the screensaver wake it only for `SCREENSAVER_SHORT_TIMEOUT` |

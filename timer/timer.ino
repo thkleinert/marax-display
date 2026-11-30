@@ -28,9 +28,10 @@ const int BREW_TEMP_LIMIT_MAX = 105;                        // °C
 const unsigned long TREND_SAMPLE_INTERVAL = 5000;           // ms between hx temperature samples
 const uint8_t TREND_SAMPLES = 13;                           // samples kept, 13 * 5 s covers the last 60 s
 const int TREND_THRESHOLD = 2;                              // °C change over 60 s that counts as rising or falling
-const unsigned long WARMUP_SECONDS = 20UL * 60;             // s, expected warm-up time until a cold start has been measured
+const unsigned long WARMUP_SECONDS = 30UL * 60;             // s, expected warm-up time until a cold start has been measured
+const unsigned long WARMUP_SECONDS_MIN = 15UL * 60;         // s, measured warm-up times outside this range are not used
+const unsigned long WARMUP_SECONDS_MAX = 45UL * 60;         // s
 const int WARMUP_COLD_TEMP = 40;                            // °C, warm-ups starting below this hx temperature are measured
-const int WARMUP_PEAK_TEMP = 99;                            // °C, after switching on the hx temperature overshoots to at least this
 const unsigned long HISTORY_INTERVAL = 10000;               // ms between temperature samples for the chart on the web page
 const uint16_t HISTORY_SAMPLES = 360;                       // samples kept, 360 * 10 s covers the last hour
 const uint8_t RECENT_SHOTS = 10;                            // shots kept for the chart on the web page
@@ -48,6 +49,7 @@ const char *HOSTNAME = "marax-timer";                       // network name for 
 #include <Wire.h>
 #include "secrets.h" // copy secrets.h.example to secrets.h and fill in your credentials
 #include "web.h"
+#include "warmup.h" // end of the warm-up after switching on
 
 // latest data from the machine's serial output, e.g. "C1.06,116,124,093,0840,1,0"
 struct MachineData {
@@ -84,7 +86,7 @@ int brewTempMax = DEFAULT_BREW_TEMP_MAX;
 // warm-up after switching on, its expected duration is the measured duration of the last cold start
 bool warmingUp = false;
 bool warmupFromCold = false;
-bool warmupPeaked = false; // hx temperature has reached WARMUP_PEAK_TEMP
+warmup::Tracker warmupTracker; // detects the end of the warm-up, see warmup.h
 unsigned long warmupStartTime = 0;
 unsigned long warmupSeconds = WARMUP_SECONDS;
 
@@ -185,6 +187,10 @@ void loadStoredData() {
       warmupSeconds = stored.warmupSeconds;
     }
     saveStoredData();
+  }
+  // a stored warm-up time outside the plausible range would distort the countdown, start from the default instead
+  if (warmupSeconds < WARMUP_SECONDS_MIN || warmupSeconds > WARMUP_SECONDS_MAX) {
+    warmupSeconds = WARMUP_SECONDS;
   }
   Serial.println("Shot count is " + String(shotCount));
 }
@@ -471,7 +477,7 @@ MachineStatus getMachineStatus() {
     return NO_DATA;
   }
   if (warmingUp) {
-    return warmupPeaked ? COOLING : HEATING;
+    return warmupTracker.peaked ? COOLING : HEATING;
   }
   int delta;
   bool rising = !getHxTrend(delta) || delta >= TREND_THRESHOLD;
@@ -485,7 +491,7 @@ MachineStatus getMachineStatus() {
 }
 
 // the warm-up starts when the machine switches on with the hx temperature below the brew range and ends once the
-// temperature has overshot to WARMUP_PEAK_TEMP and fallen back to the top of the brew range
+// temperature has settled in the band from the bottom of the brew range to one degree above its top, see warmup.h
 void updateWarmup() {
   static bool machineOn = false;
   if (!machineDataValid) {
@@ -501,7 +507,7 @@ void updateWarmup() {
     if (machine.hxTemp < brewTempMin) {
       warmingUp = true;
       warmupFromCold = machine.hxTemp < WARMUP_COLD_TEMP;
-      warmupPeaked = false;
+      warmupTracker.reset();
       warmupStartTime = millis();
     }
   }
@@ -509,17 +515,13 @@ void updateWarmup() {
     return;
   }
 
-  if (machine.hxTemp >= WARMUP_PEAK_TEMP) {
-    warmupPeaked = true;
-  }
-  unsigned long seconds = (millis() - warmupStartTime) / 1000;
-  bool settled = warmupPeaked && machine.hxTemp <= brewTempMax;
-  // fallback if the temperature never overshoots, e.g. when the machine was still warm
-  bool overdue = seconds > 2 * warmupSeconds && machine.hxTemp >= brewTempMin && machine.hxTemp <= brewTempMax;
-  if (settled || overdue) {
+  if (warmupTracker.update(machine.hxTemp, brewTempMin, brewTempMax + 1, millis())) {
     warmingUp = false;
+    unsigned long seconds = (millis() - warmupStartTime) / 1000;
     Serial.println("Warm-up took " + String(seconds) + " seconds.");
-    if (settled && warmupFromCold) {
+    // only a cold start that overshot as usual measures the warm-up time; a shot during the warm-up or a
+    // restart of the ESP would otherwise store a wrong time (2026-11-30 stored 3643 s instead of ~1900 s)
+    if (warmupFromCold && warmupTracker.peaked && seconds >= WARMUP_SECONDS_MIN && seconds <= WARMUP_SECONDS_MAX) {
       warmupSeconds = seconds;
       saveStoredData();
     }
