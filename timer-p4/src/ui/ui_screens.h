@@ -13,6 +13,15 @@ void ui_warmup_create(void);
 void ui_out_of_range_create(void);
 void ui_brewing_create(void);
 void ui_shot_done_create(void);
+void ui_picker_create(void);
+void ui_editor_create(void);
+void ui_screensaver_create(void);
+
+/** Tells the firmware where a tap asks to go. */
+void ui_nav(ui_nav_t target);
+
+/** LV_EVENT_CLICKED handler that calls ui_nav with the target in the user data. */
+void ui_nav_clicked(lv_event_t *e);
 
 /** Loads the screen unless it's shown already. */
 void ui_load(lv_obj_t *screen);

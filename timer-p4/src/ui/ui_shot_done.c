@@ -20,7 +20,7 @@ static struct {
   lv_obj_t *chart, *band, *bars[UI_RECENT_SHOTS], *bar_labels[UI_RECENT_SHOTS];
   lv_obj_t *actions, *suggest, *suggest_text, *adjust;
   lv_obj_t *hold;
-  int suggested;
+  float suggested;
 } d;
 
 static ui_grind_cb_t grind_cb;
@@ -100,6 +100,7 @@ void ui_shot_done_create(void) {
   lv_obj_set_height(d.adjust, 56);
   lv_obj_set_style_pad_hor(d.adjust, 20, 0);
   lv_obj_set_clickable(d.adjust, true);
+  lv_obj_add_event_cb(d.adjust, ui_nav_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)UI_NAV_EDITOR);
   lv_obj_t *adjust_text = ui_label(d.adjust, &font_inter_medium_15, UI_COLOR_TEXT, "Adjust recipe");
   lv_obj_center(adjust_text);
 
@@ -176,13 +177,16 @@ void ui_show_shot_done(const ui_model_t *m) {
 
   update_chart(m, target, color);
 
-  bool suggest = rec && shot_suggest_grind(verdict, rec->grind, rec->grind_step, rec->grind_min, rec->grind_max,
-                                           &d.suggested);
+  const ui_limits_t *lim = rec ? &rec->grind_limits : NULL;
+  bool suggest = rec && shot_suggest_grind(verdict, rec->grind, lim->step, lim->min, lim->max, &d.suggested);
   ui_hide(d.actions, !rec);
   ui_hide(d.suggest, !suggest);
   if (suggest) {
-    lv_label_set_text_fmt(d.suggest_text, "Grind one step %s: %d \xE2\x86\x92 %d",
-                          verdict == SHOT_TOO_SLOW ? "coarser" : "finer", rec->grind, d.suggested);
+    char from[16], to[16];
+    ui_format_step(from, sizeof(from), rec->grind, lim->step);
+    ui_format_step(to, sizeof(to), d.suggested, lim->step);
+    lv_label_set_text_fmt(d.suggest_text, "Grind one step %s: %s \xE2\x86\x92 %s",
+                          verdict == SHOT_TOO_SLOW ? "coarser" : "finer", from, to);
   }
 
   lv_obj_update_layout(d.screen);

@@ -1,6 +1,8 @@
 #include "ui_format.h"
 
+#include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 // tenths of a gram, rounded half away from zero, so 18.25 shows as 18.3 like in Open Beans
 static long tenths(float grams) {
@@ -12,6 +14,17 @@ void ui_format_decimal(char *out, size_t size, float value) {
   long whole = t / 10, frac = t % 10;
   if (frac < 0) frac = -frac;
   snprintf(out, size, "%s%ld.%ld", t < 0 && whole == 0 ? "-" : "", whole, frac);
+}
+
+void ui_format_step(char *out, size_t size, float value, float step) {
+  int decimals = 0;
+  // the decimals a step like 0.5 or 0.25 needs, at most two
+  for (float s = step; decimals < 2; decimals++, s *= 10) {
+    if (s <= 0 || fabsf(s - roundf(s)) < 0.001f) break;
+  }
+  snprintf(out, size, "%.*f", decimals, (double)value);
+  // "-0" from a rounded tiny negative reads oddly
+  if (out[0] == '-' && strspn(out + 1, "0.") == strlen(out + 1)) memmove(out, out + 1, strlen(out));
 }
 
 void ui_format_dose(char *out, size_t size, float grams) {

@@ -47,6 +47,23 @@ void ui_init(void) {
   ui_out_of_range_create();
   ui_brewing_create();
   ui_shot_done_create();
+  ui_picker_create();
+  ui_editor_create();
+  ui_screensaver_create();
+}
+
+static ui_nav_cb_t nav_cb;
+
+void ui_set_nav_cb(ui_nav_cb_t cb) {
+  nav_cb = cb;
+}
+
+void ui_nav(ui_nav_t target) {
+  if (nav_cb) nav_cb(target);
+}
+
+void ui_nav_clicked(lv_event_t *e) {
+  ui_nav((ui_nav_t)(uintptr_t)lv_event_get_user_data(e));
 }
 
 void ui_load(lv_obj_t *screen) {

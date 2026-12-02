@@ -90,6 +90,7 @@ conv font_inter_semibold_14 14 "$INTER_SEMIBOLD" "$TEXT"
 conv font_inter_medium_15 15 "$INTER_MEDIUM" "$TEXT"
 conv font_inter_semibold_19 19 "$INTER_SEMIBOLD" "$TEXT"
 conv font_icons_20 20 "$CACHE/lucide-plain.ttf" "$ICONS"
+conv font_icons_32 32 "$CACHE/lucide-plain.ttf" "0xE11C,0xE13D" # stepper minus, plus
 
 # one header declaring them all
 {

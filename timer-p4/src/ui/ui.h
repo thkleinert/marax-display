@@ -13,6 +13,7 @@ extern "C" {
 #endif
 
 #define UI_MAX_RECIPES 8
+#define UI_MAX_BEANS 12
 #define UI_RECENT_SHOTS 8
 #define UI_WARMUP_SAMPLES 120
 
@@ -23,16 +24,22 @@ typedef enum {
   UI_STATUS_READY,   // in the brew range and no longer rising
 } ui_status_t;
 
+/** What a recipe value may be set to, the steps of the recipe template's slider. */
+typedef struct {
+  float min;
+  float max;
+  float step;
+} ui_limits_t;
+
 /** One Open Beans recipe, values as the display shows them (grinder offset applied). */
 typedef struct {
   char name[40];
-  float dose;  // g
-  float yield; // g
-  int grind;
-  int grind_min; // limits of the grind setting, for suggestions
-  int grind_max;
-  int grind_step;
+  char style[24]; // the template's tag, "Espresso", "Filter", empty without one
+  float dose;     // g
+  float yield;    // g
+  float grind;
   int time; // s
+  ui_limits_t dose_limits, yield_limits, grind_limits, time_limits;
 } ui_recipe_t;
 
 typedef struct {
@@ -80,7 +87,28 @@ typedef struct {
 typedef void (*ui_recipe_cb_t)(uint8_t index);
 
 /** Called when the grind suggestion after a shot is tapped, with the suggested setting. */
-typedef void (*ui_grind_cb_t)(int grind);
+typedef void (*ui_grind_cb_t)(float grind);
+
+/** Where a tap asks to go; the firmware decides and shows the screen. */
+typedef enum {
+  UI_NAV_PICKER, // the bean card on Ready
+  UI_NAV_EDITOR, // "Adjust recipe"
+  UI_NAV_BACK,   // back or cancel on the picker and the editor
+  UI_NAV_WAKE,   // a tap on the screensaver
+} ui_nav_t;
+typedef void (*ui_nav_cb_t)(ui_nav_t target);
+
+/** Called when a bean is picked, with its index in the list the picker shows. */
+typedef void (*ui_bean_cb_t)(uint8_t index);
+
+/** Called with the edited recipe when the editor's Save is tapped. */
+typedef void (*ui_save_cb_t)(const ui_recipe_t *edited);
+
+typedef enum {
+  UI_SAVE_IDLE,
+  UI_SAVE_BUSY,   // waiting for Open Beans
+  UI_SAVE_FAILED, // not saved, the edits stay for another try
+} ui_save_state_t;
 
 /** Builds the screens on the default display. Call once after lv_init and the display driver. */
 void ui_init(void);
@@ -100,8 +128,24 @@ void ui_show_brewing(const ui_model_t *model);
 /** The shot just pulled, judged against the recipe, with a grind suggestion. */
 void ui_show_shot_done(const ui_model_t *model);
 
+/**
+ * "Which bean are you grinding?": the open bags from Open Beans. current: the bean
+ * picked now, -1 for none. synced: when the list was last fetched, "" while unknown.
+ */
+void ui_show_picker(const ui_bean_t *beans, uint8_t count, int current, const char *synced);
+
+/** Steppers for the current recipe's four values, starting from the model's values. */
+void ui_show_editor(const ui_model_t *model);
+void ui_editor_set_state(ui_save_state_t state);
+
+/** Idle screen: the Open Beans bean, the clock and the last shot, moved a little each minute. */
+void ui_show_screensaver(const ui_model_t *model);
+
 void ui_set_recipe_cb(ui_recipe_cb_t cb);
 void ui_set_grind_cb(ui_grind_cb_t cb);
+void ui_set_nav_cb(ui_nav_cb_t cb);
+void ui_set_bean_cb(ui_bean_cb_t cb);
+void ui_set_save_cb(ui_save_cb_t cb);
 
 #ifdef __cplusplus
 }

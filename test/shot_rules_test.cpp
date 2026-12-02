@@ -35,7 +35,7 @@ int main() {
   expect("31.9 s is still on target", shot_judge(31900, t), SHOT_ON_TARGET);
   expect("32.0 s is too slow", shot_judge(32000, t), SHOT_TOO_SLOW);
 
-  int g = 0;
+  float g = 0;
   expect("slow shot suggests something", shot_suggest_grind(SHOT_TOO_SLOW, 12, 1, 0, 25, &g), true);
   expect("slow shot goes coarser, a higher number", g, 13);
   expect("fast shot suggests something", shot_suggest_grind(SHOT_TOO_FAST, 12, 1, 0, 25, &g), true);
@@ -44,6 +44,8 @@ int main() {
   expect("on target suggests nothing", shot_suggest_grind(SHOT_ON_TARGET, 12, 1, 0, 25, &g), false);
   expect("no suggestion past the finest setting", shot_suggest_grind(SHOT_TOO_FAST, 0, 1, 0, 25, &g), false);
   expect("no suggestion past the coarsest setting", shot_suggest_grind(SHOT_TOO_SLOW, 25, 1, 0, 25, &g), false);
+  expect("half steps work", (shot_suggest_grind(SHOT_TOO_FAST, 12.5f, 0.5f, 0, 25, &g), (long)(g * 10)), 120);
+  expect("the last 0.1 step to the limit is allowed", shot_suggest_grind(SHOT_TOO_SLOW, 2.9f, 0.1f, 0, 3, &g), true);
   expect("no suggestion without a step", shot_suggest_grind(SHOT_TOO_SLOW, 12, 0, 0, 25, &g), false);
 
   printf("\n%s\n", failures ? "FAILED" : "all passed");

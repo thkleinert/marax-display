@@ -41,7 +41,7 @@ shot_verdict_t shot_judge(uint32_t shot_ms, shot_target_t target);
  * grinds finer: a slow shot goes one step coarser, a fast one one step finer, within the
  * recipe's limits.
  */
-bool shot_suggest_grind(shot_verdict_t verdict, int grind, int step, int min, int max, int *suggested);
+bool shot_suggest_grind(shot_verdict_t verdict, float grind, float step, float min, float max, float *suggested);
 
 #ifdef __cplusplus
 }

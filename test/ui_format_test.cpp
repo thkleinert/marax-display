@@ -57,6 +57,19 @@ int main() {
   ui_format_upper(s, 3, "\xC3\xA4" "x");
   expect("multibyte letter not split", s, "\xC3\x84");
 
+  ui_format_step(s, sizeof(s), 12, 1);
+  expect("whole step, no decimals", s, "12");
+  ui_format_step(s, sizeof(s), 12.5f, 0.5f);
+  expect("half step, one decimal", s, "12.5");
+  ui_format_step(s, sizeof(s), 12, 0.5f);
+  expect("half step on a whole number", s, "12.0");
+  ui_format_step(s, sizeof(s), 3.25f, 0.25f);
+  expect("quarter step, two decimals", s, "3.25");
+  ui_format_step(s, sizeof(s), 0.3f, 0.1f);
+  expect("tenth step", s, "0.3");
+  ui_format_step(s, sizeof(s), -0.01f, 0.1f);
+  expect("no minus zero", s, "0.0");
+
   printf("\n%s\n", failures ? "FAILED" : "all passed");
   return failures ? 1 : 0;
 }

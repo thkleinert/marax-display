@@ -2,6 +2,7 @@
 #pragma once
 #include "lvgl.h"
 LV_FONT_DECLARE(font_icons_20)
+LV_FONT_DECLARE(font_icons_32)
 LV_FONT_DECLARE(font_inter_medium_15)
 LV_FONT_DECLARE(font_inter_semibold_12)
 LV_FONT_DECLARE(font_inter_semibold_14)

@@ -59,22 +59,58 @@ static int write_png(const char *dir, const char *name) {
   return 0;
 }
 
+// a finger on the touch panel: tap() presses and releases at a point
+static lv_indev_t *touch;
+static lv_point_t touch_at;
+static bool touch_down;
+
+static void touch_read(lv_indev_t *indev, lv_indev_data_t *data) {
+  data->point = touch_at;
+  data->state = touch_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+static void tap(int32_t x, int32_t y) {
+  touch_at.x = x;
+  touch_at.y = y;
+  touch_down = true;
+  now_ms += 50;
+  lv_indev_read(touch);
+  touch_down = false;
+  now_ms += 50;
+  lv_indev_read(touch);
+}
+
+static const char *nav_names[] = {"picker", "editor", "back", "wake"};
+
+static void nav(ui_nav_t target) {
+  printf("    tap asks for: %s\n", nav_names[target]);
+}
+
 static void render(void) {
   now_ms += 1000; // lets timers and animations settle
   lv_timer_handler();
   lv_refr_now(NULL);
 }
 
-static void add_recipe(ui_bean_t *b, const char *name, float dose, float yield, int grind, int time) {
+static ui_limits_t limits(float min, float max, float step) {
+  ui_limits_t l = {min, max, step};
+  return l;
+}
+
+static void add_recipe(ui_bean_t *b, const char *name, float dose, float yield, float grind, int time) {
   ui_recipe_t *r = &b->recipes[b->recipe_count++];
   snprintf(r->name, sizeof(r->name), "%s", name);
   r->dose = dose;
   r->yield = yield;
   r->grind = grind;
-  r->grind_min = 0;
-  r->grind_max = 50;
-  r->grind_step = 1;
   r->time = time;
+  // the Open Beans defaults: espresso templates up to 60 s, filter ones longer
+  bool filter = time > 90;
+  snprintf(r->style, sizeof(r->style), "%s", filter ? "Filter" : "Espresso");
+  r->dose_limits = filter ? limits(8, 40, 0.5f) : limits(5, 25, 0.1f);
+  r->yield_limits = filter ? limits(100, 600, 5) : limits(10, 80, 0.5f);
+  r->grind_limits = limits(0, 40, 1);
+  r->time_limits = filter ? limits(60, 420, 5) : limits(10, 60, 1);
 }
 
 // a cold start: fast at first, flattening towards the brew range, like the recorded ones
@@ -130,7 +166,12 @@ int main(int argc, char **argv) {
   lv_display_set_buffers(disp, buf, NULL, sizeof(buf), LV_DISPLAY_RENDER_MODE_FULL);
   lv_display_set_flush_cb(disp, flush);
 
+  touch = lv_indev_create();
+  lv_indev_set_type(touch, LV_INDEV_TYPE_POINTER);
+  lv_indev_set_read_cb(touch, touch_read);
+
   ui_init();
+  ui_set_nav_cb(nav);
   int failed = 0;
 
   ui_model_t m = ready_model();
@@ -228,6 +269,55 @@ int main(int argc, char **argv) {
   ui_show_shot_done(&m);
   render();
   failed |= write_png(out, "shot-fast");
+
+  // bean picker: the open bags, the second one picked
+  static ui_bean_t beans[4];
+  memset(beans, 0, sizeof(beans));
+  beans[0] = ready_model().bean;
+  snprintf(beans[0].brand, sizeof(beans[0].brand), "Röstwerk");
+  snprintf(beans[0].name, sizeof(beans[0].name), "Brazil Cerrado Pulped Natural");
+  beans[0].bag_color = 0x3F5E4A;
+  beans[1] = ready_model().bean;
+  snprintf(beans[2].brand, sizeof(beans[2].brand), "Rösterei Übersee");
+  snprintf(beans[2].name, sizeof(beans[2].name), "Kenya Kiambu AA Washed, Light Roast for Filter");
+  beans[2].bag_color = 0x2F4A6B;
+  add_recipe(&beans[2], "V60", 15.0f, 250, 30, 180);
+  snprintf(beans[3].brand, sizeof(beans[3].brand), "Roastery B");
+  snprintf(beans[3].name, sizeof(beans[3].name), "House Blend");
+  beans[3].bag_color = 0x6B4A2F;
+  add_recipe(&beans[3], "Espresso", 18.0f, 38, 14, 29);
+  add_recipe(&beans[3], "Filter Batch", 30.0f, 500, 28, 240);
+  ui_show_picker(beans, 4, 1, "Synced 2 min ago");
+  render();
+  failed |= write_png(out, "picker");
+  ui_show_picker(beans, 0, -1, "Synced just now");
+  render();
+  failed |= write_png(out, "picker-empty");
+
+  // recipe editor, untouched and after a few taps on + (yield twice, grind once)
+  m = ready_model();
+  ui_show_editor(&m);
+  render();
+  failed |= write_png(out, "editor");
+  tap(728, 180); // OUT +
+  tap(728, 180);
+  tap(346, 338); // GRIND +
+  render();
+  failed |= write_png(out, "editor-changed");
+  ui_editor_set_state(UI_SAVE_FAILED);
+  render();
+  failed |= write_png(out, "editor-failed");
+  ui_editor_set_state(UI_SAVE_IDLE);
+  tap(30, 40); // back
+  printf("    (expected: back)\n");
+
+  // screensaver
+  m = ready_model();
+  m.hour = 21;
+  m.minute = 17;
+  ui_show_screensaver(&m);
+  render();
+  failed |= write_png(out, "screensaver");
 
   return failed;
 }

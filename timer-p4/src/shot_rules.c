@@ -21,10 +21,12 @@ shot_verdict_t shot_judge(uint32_t shot_ms, shot_target_t target) {
   return SHOT_ON_TARGET;
 }
 
-bool shot_suggest_grind(shot_verdict_t verdict, int grind, int step, int min, int max, int *suggested) {
+bool shot_suggest_grind(shot_verdict_t verdict, float grind, float step, float min, float max, float *suggested) {
   if (verdict == SHOT_ON_TARGET || step <= 0) return false;
-  int next = verdict == SHOT_TOO_SLOW ? grind + step : grind - step;
-  if (next < min || next > max) return false;
+  float next = verdict == SHOT_TOO_SLOW ? grind + step : grind - step;
+  // a little slack: 0.1 steps don't add up exactly in float
+  float slack = step / 100;
+  if (next < min - slack || next > max + slack) return false;
   *suggested = next;
   return true;
 }

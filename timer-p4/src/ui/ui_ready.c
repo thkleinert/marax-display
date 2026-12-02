@@ -82,6 +82,8 @@ static void create_bean_card(lv_obj_t *parent) {
   // bag, brand and name; tapping opens the bean picker
   lv_obj_t *head = ui_box(card);
   lv_obj_set_width(head, LV_PCT(100));
+  lv_obj_set_clickable(head, true);
+  lv_obj_add_event_cb(head, ui_nav_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)UI_NAV_PICKER);
   ui_flex(head, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 12);
   r.bag = ui_card(head, 0x8E4A2A, 6, 0);
   lv_obj_set_size(r.bag, 44, 57);
@@ -138,6 +140,7 @@ static void create_bean_card(lv_obj_t *parent) {
   lv_obj_set_size(r.adjust, LV_PCT(100), 44);
   lv_obj_set_style_pad_hor(r.adjust, 14, 0);
   lv_obj_set_clickable(r.adjust, true);
+  lv_obj_add_event_cb(r.adjust, ui_nav_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)UI_NAV_EDITOR);
   ui_flex(r.adjust, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, 0);
   ui_label(r.adjust, &font_inter_medium_15, UI_COLOR_TEXT, "Adjust recipe");
   ui_label(r.adjust, &font_icons_20, UI_COLOR_TEXT, UI_ICON_CHEVRON_RIGHT);
@@ -145,6 +148,9 @@ static void create_bean_card(lv_obj_t *parent) {
   r.no_bean = ui_label(card, &font_inter_medium_15, UI_COLOR_MUTED, "Tap here to pick one of your open bags from Open Beans.");
   lv_obj_set_width(r.no_bean, LV_PCT(100));
   lv_label_set_long_mode(r.no_bean, LV_LABEL_LONG_MODE_WRAP);
+  lv_obj_set_flex_grow(r.no_bean, 1);
+  lv_obj_set_clickable(r.no_bean, true);
+  lv_obj_add_event_cb(r.no_bean, ui_nav_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)UI_NAV_PICKER);
 }
 
 void ui_ready_create(void) {
@@ -234,7 +240,9 @@ static void update_bean(const ui_model_t *m) {
   lv_label_set_text(r.dose, text);
   ui_format_yield(text, sizeof(text), rec->yield);
   lv_label_set_text(r.yield, text);
-  lv_label_set_text_fmt(r.grind, "%d", rec->grind);
+  char grind[16];
+  ui_format_step(grind, sizeof(grind), rec->grind, rec->grind_limits.step);
+  lv_label_set_text(r.grind, grind);
   ui_format_duration(text, sizeof(text), rec->time);
   lv_label_set_text(r.time, text);
 }

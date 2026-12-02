@@ -125,16 +125,17 @@ void ui_show_brewing(const ui_model_t *m) {
   ui_hide(b.name, !m->has_bean);
   shot_target_t target = shot_target_for(rec ? rec->time : 0);
   if (rec) {
-    char dose[16], yield[16], time[16];
+    char dose[16], yield[16], time[16], grind[16];
+    ui_format_step(grind, sizeof(grind), rec->grind, rec->grind_limits.step);
     // "18.0 → 36 g" reads better without the first unit
     ui_format_decimal(dose, sizeof(dose), rec->dose);
     ui_format_yield(yield, sizeof(yield), rec->yield);
     lv_label_set_text_fmt(b.amounts, "%s \xE2\x86\x92 %s", dose, yield);
     ui_format_duration(time, sizeof(time), rec->time);
     if (target.recipe) {
-      lv_label_set_text_fmt(b.details, "%s\nGrind %d  \xC2\xB7  %s", rec->name, rec->grind, time);
+      lv_label_set_text_fmt(b.details, "%s\nGrind %s  \xC2\xB7  %s", rec->name, grind, time);
     } else {
-      lv_label_set_text_fmt(b.details, "%s\nGrind %d", rec->name, rec->grind);
+      lv_label_set_text_fmt(b.details, "%s\nGrind %s", rec->name, grind);
     }
   }
 

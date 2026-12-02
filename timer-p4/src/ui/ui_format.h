@@ -11,6 +11,9 @@ extern "C" {
 /** A number with one decimal, rounded half away from zero: "18.0", "18.3". */
 void ui_format_decimal(char *out, size_t size, float value);
 
+/** A value with as many decimals as its step needs: 12 / 12.5 / 12.25 for steps 1 / 0.5 / 0.25. */
+void ui_format_step(char *out, size_t size, float value, float step);
+
 /** Grams with one decimal: "18.0 g". */
 void ui_format_dose(char *out, size_t size, float grams);
 
