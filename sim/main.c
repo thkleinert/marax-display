@@ -1,0 +1,152 @@
+// Renders the display's screens with sample data into PNG files, without a display:
+// LVGL draws into a frame in memory, which is written out with LVGL's own lodepng.
+//
+//   make -C sim         builds and renders into sim/out/
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "lvgl.h"
+#include "libs/lodepng/lodepng.h"
+
+#include "ui/ui.h"
+#include "ui/ui_theme.h"
+
+static uint8_t frame[UI_WIDTH * UI_HEIGHT * 4];
+static uint32_t now_ms;
+
+static uint32_t tick(void) {
+  return now_ms;
+}
+
+static void flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map) {
+  int32_t w = lv_area_get_width(area);
+  for (int32_t y = area->y1; y <= area->y2; y++) {
+    memcpy(&frame[(y * UI_WIDTH + area->x1) * 4], &px_map[(y - area->y1) * w * 4], (size_t)w * 4);
+  }
+  lv_display_flush_ready(disp);
+}
+
+static int write_png(const char *dir, const char *name) {
+  // XRGB8888 is B, G, R, X in memory, PNG wants R, G, B, A
+  static uint8_t rgba[UI_WIDTH * UI_HEIGHT * 4];
+  for (size_t i = 0; i < sizeof(rgba); i += 4) {
+    rgba[i] = frame[i + 2];
+    rgba[i + 1] = frame[i + 1];
+    rgba[i + 2] = frame[i];
+    rgba[i + 3] = 0xFF;
+  }
+  char path[512];
+  snprintf(path, sizeof(path), "%s/%s.png", dir, name);
+  // encoded in memory: lodepng's own file writing goes through LVGL's file system
+  unsigned char *png = NULL;
+  size_t png_size = 0;
+  unsigned err = lodepng_encode32(&png, &png_size, rgba, UI_WIDTH, UI_HEIGHT);
+  if (err) {
+    fprintf(stderr, "%s: %s\n", path, lodepng_error_text(err));
+    return 1;
+  }
+  FILE *file = fopen(path, "wb");
+  int failed = !file || fwrite(png, 1, png_size, file) != png_size;
+  if (file) failed |= fclose(file) != 0;
+  lv_free(png);
+  if (failed) {
+    perror(path);
+    return 1;
+  }
+  printf("  %s\n", path);
+  return 0;
+}
+
+static void render(void) {
+  now_ms += 1000; // lets timers and animations settle
+  lv_timer_handler();
+  lv_refr_now(NULL);
+}
+
+static void add_recipe(ui_bean_t *b, const char *name, float dose, float yield, int grind, int time) {
+  ui_recipe_t *r = &b->recipes[b->recipe_count++];
+  snprintf(r->name, sizeof(r->name), "%s", name);
+  r->dose = dose;
+  r->yield = yield;
+  r->grind = grind;
+  r->time = time;
+}
+
+static ui_model_t ready_model(void) {
+  ui_model_t m = {0};
+  m.status = UI_STATUS_READY;
+  m.heating = true;
+  m.hx_temp = 93;
+  m.steam_temp = 124;
+  m.brew_min = 93;
+  m.brew_max = 94;
+  m.last_shot = 28;
+  m.shot_count = 5437;
+  m.shots_today = 3;
+  m.hour = 7;
+  m.minute = 42;
+  m.wifi = true;
+  m.has_bean = true;
+  snprintf(m.bean.brand, sizeof(m.bean.brand), "Roastery A");
+  snprintf(m.bean.name, sizeof(m.bean.name), "Ethiopia Guji Natural");
+  m.bean.bag_color = 0xB5643C;
+  add_recipe(&m.bean, "Espresso Small", 9.0f, 20, 11, 26);
+  add_recipe(&m.bean, "Espresso Double", 18.0f, 36, 12, 28);
+  add_recipe(&m.bean, "Long Black", 18.0f, 54, 15, 35);
+  m.recipe = 1;
+  return m;
+}
+
+int main(int argc, char **argv) {
+  const char *out = argc > 1 ? argv[1] : "out";
+
+  lv_init();
+  lv_tick_set_cb(tick);
+  lv_display_t *disp = lv_display_create(UI_WIDTH, UI_HEIGHT);
+  static uint8_t buf[UI_WIDTH * UI_HEIGHT * 4];
+  lv_display_set_buffers(disp, buf, NULL, sizeof(buf), LV_DISPLAY_RENDER_MODE_FULL);
+  lv_display_set_flush_cb(disp, flush);
+
+  ui_init();
+  int failed = 0;
+
+  ui_model_t m = ready_model();
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "ready");
+
+  // one recipe, a long name and a filter time in minutes
+  m = ready_model();
+  memset(&m.bean, 0, sizeof(m.bean));
+  snprintf(m.bean.brand, sizeof(m.bean.brand), "Rösterei Übersee");
+  snprintf(m.bean.name, sizeof(m.bean.name), "Kenya Kiambu AA Peaberry Washed");
+  m.bean.bag_color = 0x4F6A8F;
+  add_recipe(&m.bean, "V60", 15.0f, 250, 30, 180);
+  m.recipe = 0;
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "ready-one-recipe");
+
+  // many recipes scroll sideways, the selected one is scrolled into view
+  m = ready_model();
+  add_recipe(&m.bean, "Ristretto", 18.0f, 27, 10, 24);
+  add_recipe(&m.bean, "Cappuccino Base", 18.5f, 40.5f, 13, 30);
+  m.recipe = 4;
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "ready-many-recipes");
+
+  // no bean picked yet, machine still heating, no clock yet
+  m = ready_model();
+  m.has_bean = false;
+  m.status = UI_STATUS_HEATING;
+  m.hx_temp = 89;
+  m.hour = -1;
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "ready-no-bean");
+
+  return failed;
+}

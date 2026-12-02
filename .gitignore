@@ -1,1 +1,4 @@
 timer/secrets.h
+sim/build/
+sim/out/
+timer-p4/secrets.h
