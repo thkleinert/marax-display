@@ -18,7 +18,7 @@ WARN := -Wall -Wextra -Wno-unused-parameter
 LVGL_SRCS = $(shell find $(LVGL)/src -name '*.c')
 LVGL_OBJS = $(patsubst $(LVGL)/%.c,$(BUILD)/lvgl/%.o,$(LVGL_SRCS))
 UI_SRCS := $(wildcard $(UI)/*.c) $(wildcard $(UI)/fonts/*.c)
-UI_OBJS := $(patsubst $(UI)/%.c,$(BUILD)/ui/%.o,$(UI_SRCS))
+UI_OBJS := $(patsubst $(UI)/%.c,$(BUILD)/ui/%.o,$(UI_SRCS)) $(BUILD)/shot_rules.o
 
 .PHONY: all render clean
 all: render
@@ -47,6 +47,10 @@ $(BUILD)/lvgl/%.o: $(LVGL)/%.c lv_conf.h
 
 $(BUILD)/ui/%.o: $(UI)/%.c $(wildcard $(UI)/*.h) lv_conf.h $(LVGL)/lvgl.h
 	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(WARN) -c $< -o $@
+
+$(BUILD)/shot_rules.o: ../timer-p4/src/shot_rules.c ../timer-p4/src/shot_rules.h
+	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) $(WARN) -c $< -o $@
 
 $(BUILD)/main.o: main.c $(wildcard $(UI)/*.h) lv_conf.h $(LVGL)/lvgl.h

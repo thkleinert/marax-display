@@ -75,9 +75,13 @@ conv() { # name size font range
 }
 
 echo "Fonts into $OUT"
-conv font_sg_digits_156 156 "$SG_SEMIBOLD" "$DIGITS"
+conv font_sg_digits_220 220 "$SG_SEMIBOLD" "$DIGITS" # brewing, shot done, out of the window
+conv font_sg_digits_156 156 "$SG_SEMIBOLD" "$DIGITS" # Ready
+conv font_sg_digits_128 128 "$SG_SEMIBOLD" "$DIGITS" # warm-up countdown
+conv font_sg_digits_80 80 "$SG_SEMIBOLD" "$DIGITS"   # tenths of a second
+conv font_sg_digits_64 64 "$SG_SEMIBOLD" "$DIGITS"   # warm-up temperature
 conv font_sg_light_112 112 "$SG_LIGHT" "$DIGITS"
-conv font_sg_medium_40 40 "$SG_MEDIUM" "0x43,0x46,0xB0" # °C, °F
+conv font_sg_medium_40 40 "$SG_MEDIUM" "0x43,0x46,0x73,0xB0" # °C, °F, s
 conv font_sg_semibold_30 30 "$SG_SEMIBOLD" "$TEXT"
 conv font_sg_semibold_26 26 "$SG_SEMIBOLD" "$TEXT"
 conv font_sg_semibold_16 16 "$SG_SEMIBOLD" "$TEXT"

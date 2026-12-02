@@ -8,6 +8,9 @@
 extern "C" {
 #endif
 
+/** A number with one decimal, rounded half away from zero: "18.0", "18.3". */
+void ui_format_decimal(char *out, size_t size, float value);
+
 /** Grams with one decimal: "18.0 g". */
 void ui_format_dose(char *out, size_t size, float grams);
 

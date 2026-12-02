@@ -7,11 +7,17 @@ static long tenths(float grams) {
   return (long)(grams * 10.0f + (grams < 0 ? -0.5f : 0.5f));
 }
 
-void ui_format_dose(char *out, size_t size, float grams) {
-  long t = tenths(grams);
+void ui_format_decimal(char *out, size_t size, float value) {
+  long t = tenths(value);
   long whole = t / 10, frac = t % 10;
   if (frac < 0) frac = -frac;
-  snprintf(out, size, "%s%ld.%ld g", t < 0 && whole == 0 ? "-" : "", whole, frac);
+  snprintf(out, size, "%s%ld.%ld", t < 0 && whole == 0 ? "-" : "", whole, frac);
+}
+
+void ui_format_dose(char *out, size_t size, float grams) {
+  char number[24];
+  ui_format_decimal(number, sizeof(number), grams);
+  snprintf(out, size, "%s g", number);
 }
 
 void ui_format_yield(char *out, size_t size, float grams) {

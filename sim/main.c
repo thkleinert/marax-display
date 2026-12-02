@@ -71,7 +71,28 @@ static void add_recipe(ui_bean_t *b, const char *name, float dose, float yield, 
   r->dose = dose;
   r->yield = yield;
   r->grind = grind;
+  r->grind_min = 0;
+  r->grind_max = 50;
+  r->grind_step = 1;
   r->time = time;
+}
+
+// a cold start: fast at first, flattening towards the brew range, like the recorded ones
+static void warmup_curve(ui_model_t *m, uint32_t elapsed, uint32_t total) {
+  m->warmup_elapsed = elapsed;
+  m->warmup_total = total;
+  m->warmup_sample_interval = 15;
+  m->warmup_sample_count = 0;
+  for (uint32_t t = 0; t <= elapsed && m->warmup_sample_count < UI_WARMUP_SAMPLES; t += 15) {
+    float x = (float)t / (float)total;
+    m->warmup_samples[m->warmup_sample_count++] = (uint8_t)(24 + 70 * (1 - (1 - x) * (1 - x) * (1 - x)) + 0.5f);
+  }
+  m->hx_temp = m->warmup_samples[m->warmup_sample_count - 1];
+}
+
+static void shots(ui_model_t *m, const uint8_t *s, uint8_t n) {
+  memcpy(m->recent_shots, s, n);
+  m->recent_count = n;
 }
 
 static ui_model_t ready_model(void) {
@@ -147,6 +168,66 @@ int main(int argc, char **argv) {
   ui_show_ready(&m);
   render();
   failed |= write_png(out, "ready-no-bean");
+
+  // warm-up, 11:20 into a learned 24 min cold start
+  m = ready_model();
+  m.status = UI_STATUS_HEATING;
+  m.steam_temp = 118;
+  warmup_curve(&m, 680, 1440);
+  ui_show_warmup(&m);
+  render();
+  failed |= write_png(out, "warmup");
+
+  // out of the brew range, both ways
+  m = ready_model();
+  m.status = UI_STATUS_COOLING;
+  m.hx_temp = 98;
+  m.minute = 46;
+  ui_show_out_of_range(&m);
+  render();
+  failed |= write_png(out, "settling");
+  m.status = UI_STATUS_HEATING;
+  m.hx_temp = 88;
+  ui_show_out_of_range(&m);
+  render();
+  failed |= write_png(out, "heating");
+
+  // brewing with the recipe's zone, and without a bean past the default zone
+  m = ready_model();
+  m.hx_temp = 92;
+  m.steam_temp = 121;
+  m.brew_ms = 21400;
+  ui_show_brewing(&m);
+  render();
+  failed |= write_png(out, "brewing");
+  m.has_bean = false;
+  m.brew_ms = 37200;
+  ui_show_brewing(&m);
+  render();
+  failed |= write_png(out, "brewing-no-bean");
+
+  // shot done: too slow with a suggestion, on target, too fast
+  static const uint8_t earlier[] = {27, 29, 33, 26, 28};
+  m = ready_model();
+  m.shot_number = 5438;
+  m.minute = 49;
+  m.hold_left = 60;
+  shots(&m, earlier, 5);
+  m.recent_shots[m.recent_count++] = 33;
+  m.brew_ms = 33100;
+  ui_show_shot_done(&m);
+  render();
+  failed |= write_png(out, "shot-slow");
+  m.recent_shots[5] = 28;
+  m.brew_ms = 28600;
+  ui_show_shot_done(&m);
+  render();
+  failed |= write_png(out, "shot-on-target");
+  m.recent_shots[5] = 22;
+  m.brew_ms = 22400;
+  ui_show_shot_done(&m);
+  render();
+  failed |= write_png(out, "shot-fast");
 
   return failed;
 }

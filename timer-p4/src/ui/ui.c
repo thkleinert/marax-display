@@ -43,4 +43,17 @@ void ui_flex(lv_obj_t *obj, lv_flex_flow_t flow, lv_flex_align_t main, lv_flex_a
 
 void ui_init(void) {
   ui_ready_create();
+  ui_warmup_create();
+  ui_out_of_range_create();
+  ui_brewing_create();
+  ui_shot_done_create();
+}
+
+void ui_load(lv_obj_t *screen) {
+  if (lv_screen_active() != screen) lv_screen_load(screen);
+}
+
+const ui_recipe_t *ui_current_recipe(const ui_model_t *m) {
+  if (!m->has_bean || m->bean.recipe_count == 0) return NULL;
+  return &m->bean.recipes[m->recipe < m->bean.recipe_count ? m->recipe : 0];
 }
