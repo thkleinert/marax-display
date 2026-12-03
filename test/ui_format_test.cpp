@@ -69,6 +69,17 @@ int main() {
   expect("tenth step", s, "0.3");
   ui_format_step(s, sizeof(s), -0.01f, 0.1f);
   expect("no minus zero", s, "0.0");
+  ui_format_step(s, sizeof(s), 12.5f, 0);
+  expect("no step, the value's own decimal", s, "12.5");
+  ui_format_step(s, sizeof(s), 12, 0);
+  expect("no step, whole number", s, "12");
+
+  ui_format_upper(s, 3, "x\xC3\x96");
+  expect("upper-case umlaut not split", s, "X");
+  ui_format_upper(s, 4, "x\xE2\x82\xAC");
+  expect("three-byte character not split", s, "X");
+  ui_format_upper(s, sizeof(s), "5 \xE2\x82\xAC caf\xC3\xA9");
+  expect("euro kept, accent upper case", s, "5 \xE2\x82\xAC CAF\xC3\x89");
 
   printf("\n%s\n", failures ? "FAILED" : "all passed");
   return failures ? 1 : 0;

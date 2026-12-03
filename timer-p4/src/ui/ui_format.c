@@ -18,9 +18,11 @@ void ui_format_decimal(char *out, size_t size, float value) {
 
 void ui_format_step(char *out, size_t size, float value, float step) {
   int decimals = 0;
-  // the decimals a step like 0.5 or 0.25 needs, at most two
-  for (float s = step; decimals < 2; decimals++, s *= 10) {
-    if (s <= 0 || fabsf(s - roundf(s)) < 0.001f) break;
+  // the decimals a step like 0.5 or 0.25 needs, at most two; without a step, the ones
+  // the value itself has
+  float s = step > 0 ? step : value;
+  for (; decimals < 2; decimals++, s *= 10) {
+    if (fabsf(s - roundf(s)) < 0.001f) break;
   }
   snprintf(out, size, "%.*f", decimals, (double)value);
   // "-0" from a rounded tiny negative reads oddly
@@ -57,11 +59,17 @@ void ui_format_upper(char *out, size_t size, const char *text) {
     unsigned char c = *p;
     if (c >= 'a' && c <= 'z') {
       c = (unsigned char)(c - 'a' + 'A');
-    } else if (c == 0xC3 && p[1] >= 0xA0 && p[1] <= 0xBE && p[1] != 0xB7) {
+    } else if (c >= 0xC0) {
+      // a multibyte character goes in whole or not at all
+      size_t len = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;
+      size_t have = 1;
+      while (have < len && p[have] >= 0x80 && p[have] < 0xC0) have++;
+      if (have < len) break; // cut off in the text itself
+      if (pos + len >= size) break;
+      for (size_t i = 0; i < len; i++) out[pos++] = (char)p[i];
       // UTF-8 of à…þ (U+00E0…U+00FE except ÷) to À…Þ, the same lead byte
-      if (pos + 2 >= size) break;
-      out[pos++] = (char)c;
-      out[pos++] = (char)(*++p - 0x20);
+      if (c == 0xC3 && p[1] >= 0xA0 && p[1] <= 0xBE && p[1] != 0xB7) out[pos - 1] = (char)(p[1] - 0x20);
+      p += len - 1;
       continue;
     }
     out[pos++] = (char)c;

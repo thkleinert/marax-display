@@ -104,8 +104,12 @@ typedef void (*ui_bean_cb_t)(uint8_t index);
 /** Called with the edited recipe when the editor's Save is tapped. */
 typedef void (*ui_save_cb_t)(const ui_recipe_t *edited);
 
+/**
+ * The editor's save. Save sets BUSY itself before calling ui_save_cb_t; the firmware
+ * answers with IDLE once Open Beans saved it, or FAILED.
+ */
 typedef enum {
-  UI_SAVE_IDLE,
+  UI_SAVE_IDLE,   // nothing pending; after BUSY, saved
   UI_SAVE_BUSY,   // waiting for Open Beans
   UI_SAVE_FAILED, // not saved, the edits stay for another try
 } ui_save_state_t;

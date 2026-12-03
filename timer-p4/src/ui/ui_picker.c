@@ -114,7 +114,10 @@ static void describe_recipes(char *out, size_t size, const ui_bean_t *b) {
   char styles[64] = "";
   for (uint8_t i = 0; i < b->recipe_count; i++) {
     const char *style = b->recipes[i].style;
-    if (!style[0] || strstr(styles, style)) continue;
+    if (!style[0]) continue;
+    bool seen = false;
+    for (uint8_t j = 0; j < i && !seen; j++) seen = strcmp(b->recipes[j].style, style) == 0;
+    if (seen) continue;
     size_t len = strlen(styles);
     snprintf(styles + len, sizeof(styles) - len, "%s%s", len ? ", " : "", style);
   }

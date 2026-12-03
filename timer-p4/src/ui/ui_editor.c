@@ -24,6 +24,7 @@ static struct {
   lv_obj_t *status, *save, *save_text;
   ui_recipe_t original, edited;
   ui_save_state_t state;
+  bool saved; // the last save went through and nothing changed since
 } ed;
 
 static ui_save_cb_t save_cb;
@@ -88,6 +89,19 @@ static void format_value(int field, const ui_recipe_t *r, float v, char *value, 
   }
 }
 
+/** A value can be stepped only within a template's limits; without one it stays as it is. */
+static bool editable(const ui_limits_t *lim) {
+  return lim->step > 0 && lim->max > lim->min;
+}
+
+static bool same_recipe(const ui_recipe_t *a, const ui_recipe_t *b) {
+  if (strcmp(a->name, b->name) != 0 || strcmp(a->style, b->style) != 0) return false;
+  for (int f = 0; f < F_COUNT; f++) {
+    if (value_of(a, f) != value_of(b, f)) return false;
+  }
+  return true;
+}
+
 static bool changed(int field) {
   const ui_limits_t *lim = limits_of(&ed.original, field);
   return fabsf(value_of(&ed.edited, field) - value_of(&ed.original, field)) > lim->step / 4;
@@ -113,8 +127,10 @@ static void update(void) {
       lv_label_set_text_fmt(s->was, "was %s%s%s", value, unit[0] ? " " : "", unit);
     }
     // a button at its end of the range fades and stops
+    // (both, without a template's limits)
     float slack = lim->step / 4;
-    bool at_min = v <= lim->min + slack, at_max = v >= lim->max - slack;
+    bool can = editable(lim);
+    bool at_min = !can || v <= lim->min + slack, at_max = !can || v >= lim->max - slack;
     lv_obj_set_style_opa(s->minus, at_min ? LV_OPA_30 : LV_OPA_COVER, 0);
     lv_obj_set_style_opa(s->plus, at_max ? LV_OPA_30 : LV_OPA_COVER, 0);
   }
@@ -133,7 +149,9 @@ static void update(void) {
     lv_obj_set_style_text_color(ed.status, lv_color_hex(UI_COLOR_HEAT), 0);
     break;
   default:
-    lv_label_set_text(ed.status, any ? "Saves to the recipe in Open Beans" : "Nothing changed yet");
+    lv_label_set_text(ed.status, any        ? "Saves to the recipe in Open Beans"
+                                 : ed.saved ? "Saved to Open Beans"
+                                            : "Nothing changed yet");
     lv_obj_set_style_text_color(ed.status, lv_color_hex(UI_COLOR_MUTED), 0);
     break;
   }
@@ -144,12 +162,14 @@ static void step_clicked(lv_event_t *e) {
   intptr_t data = (intptr_t)lv_event_get_user_data(e);
   int field = (int)(data / 2), dir = data % 2 ? 1 : -1;
   const ui_limits_t *lim = limits_of(&ed.original, field);
+  if (!editable(lim)) return;
   float v = value_of(&ed.edited, field) + dir * lim->step;
   // back onto the template's steps, then into its range
-  if (lim->step > 0) v = lim->min + roundf((v - lim->min) / lim->step) * lim->step;
+  v = lim->min + roundf((v - lim->min) / lim->step) * lim->step;
   if (v < lim->min) v = lim->min;
   if (v > lim->max) v = lim->max;
   set_value(&ed.edited, field, v);
+  ed.saved = false;
   if (ed.state == UI_SAVE_FAILED) ed.state = UI_SAVE_IDLE;
   update();
 }
@@ -158,7 +178,11 @@ static void save_clicked(lv_event_t *e) {
   if (ed.state == UI_SAVE_BUSY) return;
   bool any = false;
   for (int f = 0; f < F_COUNT; f++) any |= changed(f);
-  if (any && save_cb) save_cb(&ed.edited);
+  if (!any || !save_cb) return;
+  // busy right away, so a second tap can't save twice before the firmware answers
+  ed.state = UI_SAVE_BUSY;
+  update();
+  save_cb(&ed.edited);
 }
 
 static lv_obj_t *step_button(lv_obj_t *parent, const char *icon, intptr_t data) {
@@ -255,12 +279,14 @@ void ui_editor_create(void) {
 void ui_show_editor(const ui_model_t *m) {
   const ui_recipe_t *rec = ui_current_recipe(m);
   if (!rec) return;
-  // a fresh start unless this recipe is already being edited
-  bool same = lv_screen_active() == ed.screen && strcmp(ed.original.name, rec->name) == 0;
+  // a fresh start unless this recipe, unchanged in Open Beans, is already being edited;
+  // after a save the model brings the saved values, which start over from there
+  bool same = lv_screen_active() == ed.screen && same_recipe(&ed.original, rec);
   if (!same) {
     ed.original = *rec;
     ed.edited = *rec;
     ed.state = UI_SAVE_IDLE;
+    ed.saved = false;
   }
   char brand[sizeof(m->bean.brand)], line[sizeof(brand) + sizeof(m->bean.name) + 8];
   ui_format_upper(brand, sizeof(brand), m->bean.brand);
@@ -272,6 +298,11 @@ void ui_show_editor(const ui_model_t *m) {
 }
 
 void ui_editor_set_state(ui_save_state_t state) {
+  // idle after saving means saved: the edits are the recipe now
+  if (ed.state == UI_SAVE_BUSY && state == UI_SAVE_IDLE) {
+    ed.original = ed.edited;
+    ed.saved = true;
+  }
   ed.state = state;
   update();
 }

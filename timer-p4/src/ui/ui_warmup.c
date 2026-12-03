@@ -11,6 +11,7 @@
 
 #define CHART_HEIGHT 96
 #define CHART_TEMP_MIN 20 // °C at the bottom of the chart, lower starts extend it
+#define CHART_TEMP_FALLBACK 95 // °C, the top's brew range until the machine reports one
 
 static struct {
   lv_obj_t *screen;
@@ -93,11 +94,13 @@ static void update_chart(const ui_model_t *m) {
   uint32_t span = m->warmup_total > m->warmup_elapsed ? m->warmup_total : m->warmup_elapsed;
   if (span == 0) span = 1;
 
-  int low = CHART_TEMP_MIN, high = m->brew_max + 4;
+  // before the machine reports its brew range, a typical one
+  int low = CHART_TEMP_MIN, high = (m->brew_max > 0 ? m->brew_max : CHART_TEMP_FALLBACK) + 4;
   for (uint16_t i = 0; i < m->warmup_sample_count; i++) {
     if (m->warmup_samples[i] && m->warmup_samples[i] < low) low = m->warmup_samples[i];
     if (m->warmup_samples[i] > high) high = m->warmup_samples[i];
   }
+  if (high <= low) high = low + 1;
 #define CHART_X(t) ((lv_value_precise_t)((uint64_t)(t) * (uint32_t)width / span))
 #define CHART_Y(temp) ((lv_value_precise_t)(CHART_HEIGHT - ((temp) - low) * CHART_HEIGHT / (high - low)))
 
@@ -105,6 +108,7 @@ static void update_chart(const ui_model_t *m) {
   target_points[1].x = width;
   target_points[0].y = target_points[1].y = CHART_Y(m->brew_min);
   lv_line_set_points(w.target, target_points, 2);
+  ui_hide(w.target, m->brew_min <= 0);
 
   uint16_t n = 0;
   for (uint16_t i = 0; i < m->warmup_sample_count && i < UI_WARMUP_SAMPLES; i++) {
@@ -125,7 +129,8 @@ static void update_chart(const ui_model_t *m) {
   ahead_points[1].y = y1 + (y0 - y1) / 4;
   ahead_points[2].x = x1;
   ahead_points[2].y = y1;
-  bool ahead = m->warmup_elapsed < span && m->status != UI_STATUS_NO_DATA;
+  bool ahead = m->warmup_total > 0 && m->warmup_elapsed < span && m->status != UI_STATUS_NO_DATA &&
+               m->brew_min > 0;
   ui_hide(w.ahead, !ahead);
   if (ahead) lv_line_set_points(w.ahead, ahead_points, 3);
 
@@ -148,7 +153,11 @@ void ui_show_warmup(const ui_model_t *m) {
   ui_topbar_set_info(&w.bar, info, true, m->wifi);
 
   uint32_t left = m->warmup_total > m->warmup_elapsed ? m->warmup_total - m->warmup_elapsed : 0;
-  lv_label_set_text_fmt(w.countdown, "%lu:%02lu", (unsigned long)(left / 60), (unsigned long)(left % 60));
+  if (m->warmup_total == 0) {
+    lv_label_set_text(w.countdown, "--"); // no cold start measured yet
+  } else {
+    lv_label_set_text_fmt(w.countdown, "%lu:%02lu", (unsigned long)(left / 60), (unsigned long)(left % 60));
+  }
   if (m->status == UI_STATUS_NO_DATA) {
     lv_label_set_text(w.temp, "--");
     lv_label_set_text(w.steam, "");
@@ -159,12 +168,16 @@ void ui_show_warmup(const ui_model_t *m) {
 
   lv_obj_update_layout(w.screen);
   int32_t track = lv_obj_get_width(lv_obj_get_parent(w.fill));
-  uint32_t done = m->warmup_total ? m->warmup_elapsed * 100 / m->warmup_total : 100;
+  uint32_t done = m->warmup_total ? m->warmup_elapsed * 100 / m->warmup_total : 0;
   if (done > 100) done = 100;
   lv_obj_set_width(w.fill, track * (int32_t)done / 100);
   lv_label_set_text_fmt(w.elapsed, "On for %lu:%02lu", (unsigned long)(m->warmup_elapsed / 60),
                         (unsigned long)(m->warmup_elapsed % 60));
-  lv_label_set_text_fmt(w.learned, "Your last cold start took %lu min", (unsigned long)((m->warmup_total + 30) / 60));
+  if (m->warmup_total == 0) {
+    lv_label_set_text(w.learned, "The first cold start is being measured");
+  } else {
+    lv_label_set_text_fmt(w.learned, "Your last cold start took %lu min", (unsigned long)((m->warmup_total + 30) / 60));
+  }
 
   update_chart(m);
   ui_load(w.screen);

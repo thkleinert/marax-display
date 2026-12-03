@@ -86,6 +86,11 @@ static void nav(ui_nav_t target) {
   printf("    tap asks for: %s\n", nav_names[target]);
 }
 
+static void save(const ui_recipe_t *edited) {
+  printf("    save asked for: %s, grind %.1f, yield %.1f\n", edited->name, (double)edited->grind,
+         (double)edited->yield);
+}
+
 static void render(void) {
   now_ms += 1000; // lets timers and animations settle
   lv_timer_handler();
@@ -172,6 +177,7 @@ int main(int argc, char **argv) {
 
   ui_init();
   ui_set_nav_cb(nav);
+  ui_set_save_cb(save);
   int failed = 0;
 
   ui_model_t m = ready_model();
@@ -210,6 +216,13 @@ int main(int argc, char **argv) {
   render();
   failed |= write_png(out, "ready-no-bean");
 
+  // a bean picked that has no recipe yet
+  m = ready_model();
+  m.bean.recipe_count = 0;
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "ready-no-recipe");
+
   // warm-up, 11:20 into a learned 24 min cold start
   m = ready_model();
   m.status = UI_STATUS_HEATING;
@@ -218,6 +231,15 @@ int main(int argc, char **argv) {
   ui_show_warmup(&m);
   render();
   failed |= write_png(out, "warmup");
+
+  // the very first start: no cold start measured, no machine data yet
+  m = ready_model();
+  m.status = UI_STATUS_NO_DATA;
+  m.brew_min = m.brew_max = 0;
+  m.warmup_elapsed = 15;
+  ui_show_warmup(&m);
+  render();
+  failed |= write_png(out, "warmup-first");
 
   // out of the brew range, both ways
   m = ready_model();
@@ -246,6 +268,11 @@ int main(int argc, char **argv) {
   ui_show_brewing(&m);
   render();
   failed |= write_png(out, "brewing-no-bean");
+  m.has_bean = true;
+  m.bean.recipe_count = 0;
+  ui_show_brewing(&m);
+  render();
+  failed |= write_png(out, "brewing-no-recipe");
 
   // shot done: too slow with a suggestion, on target, too fast
   static const uint8_t earlier[] = {27, 29, 33, 26, 28};
@@ -308,8 +335,25 @@ int main(int argc, char **argv) {
   render();
   failed |= write_png(out, "editor-failed");
   ui_editor_set_state(UI_SAVE_IDLE);
+  tap(690, 448); // Save: busy at once, a second tap doesn't save again
+  tap(690, 448);
+  render();
+  failed |= write_png(out, "editor-saving");
+  ui_editor_set_state(UI_SAVE_IDLE); // saved
+  render();
+  failed |= write_png(out, "editor-saved");
   tap(30, 40); // back
   printf("    (expected: back)\n");
+
+  // a recipe without a template: no limits, so the values can't be stepped
+  m = ready_model();
+  memset(&m.bean.recipes[1].dose_limits, 0, 4 * sizeof(ui_limits_t));
+  m.bean.recipes[1].style[0] = '\0';
+  m.bean.recipes[1].grind = 12.5f;
+  ui_show_editor(&m);
+  tap(346, 180); // IN +, ignored
+  render();
+  failed |= write_png(out, "editor-no-template");
 
   // screensaver
   m = ready_model();

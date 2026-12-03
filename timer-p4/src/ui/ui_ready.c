@@ -205,6 +205,8 @@ static void update_bean(const ui_model_t *m) {
   const ui_bean_t *b = &m->bean;
   bool has = m->has_bean && b->recipe_count > 0;
   ui_hide(r.no_bean, has);
+  lv_label_set_text(r.no_bean, m->has_bean ? "This bean has no recipe yet. Add one in Open Beans, or tap here to pick another bag."
+                                           : "Tap here to pick one of your open bags from Open Beans.");
   ui_hide(r.tabs, !has || b->recipe_count < 2);
   ui_hide(r.recipe_grid, !has);
   ui_hide(r.adjust, !has);
@@ -231,7 +233,11 @@ static void update_bean(const ui_model_t *m) {
     lv_obj_set_style_bg_opa(r.tab[t], on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     lv_obj_set_style_text_color(r.tab_label[t], lv_color_hex(on ? UI_COLOR_TEXT : UI_COLOR_MUTED), 0);
   }
-  if (b->recipe_count > 1) lv_obj_scroll_to_view(r.tab[selected], LV_ANIM_OFF);
+  if (b->recipe_count > 1) {
+    // tabs just shown or relabelled have no position until the layout runs
+    lv_obj_update_layout(r.tabs);
+    lv_obj_scroll_to_view(r.tab[selected], LV_ANIM_OFF);
+  }
 
   const ui_recipe_t *rec = &b->recipes[selected];
   lv_label_set_text(r.single_recipe, rec->name);
