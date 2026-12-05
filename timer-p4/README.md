@@ -14,13 +14,82 @@ runs on the board.
 
 - [x] All screens in LVGL 9, rendered on a PC: Ready, warm-up, out of the brew range,
       brewing, shot done, bean picker, recipe editor, screensaver
-- [ ] Board bring-up: display, touch, WiFi through the C6, machine serial, reed switch
+- [ ] Board bring-up: display, touch, WiFi through the C6 and updates over WiFi are
+      written, with sample data on the screens (`main/demo.c`); not yet confirmed on
+      the board. Machine serial and reed switch to come
 - [ ] Machine and warm-up logic from `../timer` on the new board
 - [ ] Open Beans: fetch the open bags, adjust recipes ([display API](https://github.com/thkleinert/open-beans/pull/2))
+
+## The Board
+
+Guition JC4880P443C (`_I_W_Y`): ESP32-P4 (chip revision v3.2 on ours), 16 MB flash,
+32 MB PSRAM, a 4.3" 480×800 ST7701S panel over MIPI-DSI, GT911 touch, and an ESP32-C6
+for WiFi over SDIO. The panel is portrait; `main/display.c` turns the landscape screens
+onto it (`DISPLAY_ROTATION`, 90 or 270).
+
+| What | GPIO |
+|---|---|
+| LCD reset / backlight (PWM) | 5 / 23 |
+| Touch I2C SDA / SCL (GT911 at 0x5D) | 7 / 8 |
+| C6 over SDIO: CLK, CMD, D0–D3 / C6 reset | 18, 19, 14–17 / 54 |
+| Planned: machine serial RX / reed switch (header JP1) | 32 / 28 |
+
+Don't wire anything to JP1 pins 20, 22, 24 and 26: they belong to the C6.
+
+Sources: the panel's init sequence is from ESPHome's
+[`JC4880P443` model](https://github.com/esphome/esphome/blob/dev/esphome/components/mipi_dsi/models/guition.py),
+the C6 pins from [Guition's board files](https://github.com/Guition-JC/Guition/tree/main/components/board/guition_boards/jc4880p443),
+and the pin map from a [schematic-traced reference](https://github.com/alexex1993/mcu-skills/blob/main/skills/esp32/esp32p4-jc4880p443/reference/board-hardware.md).
+
+## Build and Flash
+
+Needs [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/latest/esp32p4/get-started/)
+6.1. Revision v3 of the P4 needs a fix for MIPI-DSI timing that came to the 6.1 branch
+after the v6.1.1 release, so use the branch at the commit this firmware is built with:
+
+```bash
+git clone --branch release/v6.1 https://github.com/espressif/esp-idf.git ~/esp/esp-idf-v6.1
+cd ~/esp/esp-idf-v6.1 && git checkout 1c8a2feb81 && git submodule update --init --recursive
+./install.sh esp32p4
+```
+
+Copy `secrets.h.example` to `secrets.h` and fill it in. Then, in `timer-p4/`:
+
+```bash
+. ~/esp/esp-idf-v6.1/export.sh
+idf.py build
+```
+
+The component versions are pinned in `dependencies.lock`, so every machine builds the
+same thing. The same steps work on a Mac (Apple Silicon included, no Rosetta).
+
+**The first time, over USB.** Use the USB-C port marked full speed (the P4's own USB
+serial; the other one only powers the board). On Linux, name the port by its id so
+nothing else on the machine gets flashed:
+
+```bash
+idf.py -p /dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_* flash monitor
+```
+
+On a Mac the port is `/dev/cu.usbmodem…`.
+
+**After that, over WiFi.** The first flash sets up two app slots. Each later build goes
+over the network:
+
+```bash
+idf.py build && ../tools/ota-p4.sh
+```
+
+It posts the build to `http://marax-display.local/ota` with `OTA_PASSWORD`. The display
+restarts into it, and if the new build doesn't reach the network within 90 seconds, it
+goes back to the previous one by itself. `http://marax-display.local/` shows the running
+version.
 
 ## Layout
 
 ```
+main/              the firmware: board.c (panel, touch, backlight), display.c (LVGL),
+                   net.c (WiFi, mDNS), ota.c (updates), demo.c (sample data), main.c
 src/ui/            the screens, plain C on LVGL 9, shared by the firmware and sim/
   ui.h             the model the firmware fills and the calls to show screens
   ui_theme.h       colours, icons and small builders

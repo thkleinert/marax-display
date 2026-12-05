@@ -1,0 +1,9 @@
+file(GLOB UI_SRCS
+  ${CMAKE_CURRENT_LIST_DIR}/../src/ui/*.c
+  ${CMAKE_CURRENT_LIST_DIR}/../src/ui/fonts/*.c)
+
+idf_component_register(
+  SRCS main.c board.c display.c net.c ota.c demo.c ../src/shot_rules.c ${UI_SRCS}
+  INCLUDE_DIRS . ../src ../src/ui ..
+  REQUIRES esp_lcd esp_driver_i2c esp_driver_ledc esp_driver_gpio esp_timer esp_wifi esp_netif
+           esp_event esp_http_server app_update nvs_flash esp_hw_support)

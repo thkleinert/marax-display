@@ -2,3 +2,7 @@ timer/secrets.h
 sim/build/
 sim/out/
 timer-p4/secrets.h
+timer-p4/build/
+timer-p4/managed_components/
+timer-p4/sdkconfig
+timer-p4/sdkconfig.old
