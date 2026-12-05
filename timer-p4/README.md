@@ -20,7 +20,9 @@ runs on the board.
 - [x] Machine and warm-up logic from `../timer` (`main/timer_logic.cpp`): status, warm-up
       with its curve, shot detection and counter, screensaver, display off, and the
       timer's web page at `http://marax-display.local/` with the same API
-- [ ] Bag photos on the picker and the Ready screen
+- [x] Bag photos on the picker and the Ready screen, as 240 px PNG thumbnails from Open
+      Beans (`?size=240`, [open-beans#5](https://github.com/thkleinert/open-beans/pull/5)),
+      decoded with LVGL's lodepng
 - [x] Open Beans: the open bags and recipes, polled every minute; edited recipes and taken
       grind suggestions are saved back ([display API](https://github.com/thkleinert/open-beans/pull/2)).
       The picked bean is kept across restarts; the clock comes from NTP (`TIMEZONE` in secrets.h)

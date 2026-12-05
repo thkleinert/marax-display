@@ -46,6 +46,7 @@ typedef struct {
   char brand[48];
   char name[64];
   uint32_t bag_color; // placeholder colour until the bag photo is loaded
+  const lv_image_dsc_t *photo; // the bag photo, square, NULL until loaded
   ui_recipe_t recipes[UI_MAX_RECIPES];
   uint8_t recipe_count;
 } ui_bean_t;

@@ -14,7 +14,7 @@
 #define BAG_HEIGHT 204
 
 typedef struct {
-  lv_obj_t *card, *bag, *fold, *check, *brand, *name, *recipes;
+  lv_obj_t *card, *bag, *photo, *fold, *mark, *check, *brand, *name, *recipes;
 } bag_card_t;
 
 static struct {
@@ -42,17 +42,20 @@ static void create_card(bag_card_t *c, uint8_t index) {
   lv_obj_add_event_cb(c->card, card_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)index);
   ui_flex(c->card, LV_FLEX_FLOW_COLUMN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 6);
 
-  // the bag until its photo is loaded: its colour with the folded top a shade darker
+  // the bag photo, and until it's loaded the bag's colour with the folded top a shade darker
   c->bag = ui_card(c->card, UI_COLOR_LINE, 12, 0);
   lv_obj_set_size(c->bag, LV_PCT(100), BAG_HEIGHT);
   lv_obj_set_style_clip_corner(c->bag, true, 0);
   lv_obj_set_style_margin_bottom(c->bag, 8, 0);
+  c->photo = lv_image_create(c->bag);
+  lv_obj_set_size(c->photo, LV_PCT(100), LV_PCT(100));
+  lv_image_set_inner_align(c->photo, LV_IMAGE_ALIGN_COVER);
   c->fold = ui_card(c->bag, 0x000000, 0, 0);
   lv_obj_set_style_bg_opa(c->fold, LV_OPA_20, 0);
   lv_obj_set_size(c->fold, LV_PCT(100), 30);
-  lv_obj_t *mark = ui_label(c->bag, &font_icons_20, UI_COLOR_TEXT, UI_ICON_BEAN);
-  lv_obj_set_style_text_opa(mark, LV_OPA_50, 0);
-  lv_obj_align(mark, LV_ALIGN_CENTER, 0, 14);
+  c->mark = ui_label(c->bag, &font_icons_20, UI_COLOR_TEXT, UI_ICON_BEAN);
+  lv_obj_set_style_text_opa(c->mark, LV_OPA_50, 0);
+  lv_obj_align(c->mark, LV_ALIGN_CENTER, 0, 14);
   c->check = ui_card(c->bag, UI_COLOR_CREMA, LV_RADIUS_CIRCLE, 0);
   lv_obj_set_size(c->check, 30, 30);
   lv_obj_align(c->check, LV_ALIGN_TOP_RIGHT, -8, 8);
@@ -145,7 +148,12 @@ void ui_show_picker(const ui_bean_t *beans, uint8_t count, int current, const ch
     lv_label_set_text(c->name, b->name);
     describe_recipes(text, sizeof(text), b);
     lv_label_set_text(c->recipes, text);
-    lv_obj_set_style_bg_color(c->bag, lv_color_hex(b->bag_color), 0);
+    // behind a photo the bag's colour would show as a seam where the scaled photo ends
+    lv_obj_set_style_bg_color(c->bag, lv_color_hex(b->photo ? UI_COLOR_LINE : b->bag_color), 0);
+    ui_hide(c->photo, b->photo == NULL);
+    ui_hide(c->fold, b->photo != NULL);
+    ui_hide(c->mark, b->photo != NULL);
+    if (b->photo) lv_image_set_src(c->photo, b->photo);
     bool picked = (int)i == current;
     ui_hide(c->check, !picked);
     lv_obj_set_style_border_width(c->card, picked ? 3 : 0, 0);

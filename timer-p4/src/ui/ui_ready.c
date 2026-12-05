@@ -16,7 +16,7 @@ static struct {
   ui_scale_t scale;
   lv_obj_t *temp;
   lv_obj_t *steam, *last_shot, *today;
-  lv_obj_t *bag, *brand, *name, *single_recipe;
+  lv_obj_t *bag, *photo, *brand, *name, *single_recipe;
   lv_obj_t *tabs, *tab[UI_MAX_RECIPES], *tab_label[UI_MAX_RECIPES];
   lv_obj_t *recipe_grid, *dose, *yield, *grind, *time;
   lv_obj_t *adjust, *no_bean;
@@ -87,6 +87,10 @@ static void create_bean_card(lv_obj_t *parent) {
   ui_flex(head, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 12);
   r.bag = ui_card(head, 0x8E4A2A, 6, 0);
   lv_obj_set_size(r.bag, 44, 57);
+  lv_obj_set_style_clip_corner(r.bag, true, 0);
+  r.photo = lv_image_create(r.bag);
+  lv_obj_set_size(r.photo, LV_PCT(100), LV_PCT(100));
+  lv_image_set_inner_align(r.photo, LV_IMAGE_ALIGN_COVER);
   lv_obj_t *names = ui_box(head);
   lv_obj_set_flex_grow(names, 1);
   ui_flex(names, LV_FLEX_FLOW_COLUMN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 2);
@@ -215,13 +219,16 @@ static void update_bean(const ui_model_t *m) {
     lv_label_set_text(r.brand, "NO BEAN PICKED");
     lv_label_set_text(r.name, "Which bean are you grinding?");
     lv_obj_set_style_bg_color(r.bag, lv_color_hex(UI_COLOR_LINE), 0);
+    ui_hide(r.photo, true);
     return;
   }
   char brand[sizeof(b->brand)];
   ui_format_upper(brand, sizeof(brand), b->brand);
   lv_label_set_text(r.brand, brand);
   lv_label_set_text(r.name, b->name);
-  lv_obj_set_style_bg_color(r.bag, lv_color_hex(b->bag_color), 0);
+  lv_obj_set_style_bg_color(r.bag, lv_color_hex(b->photo ? UI_COLOR_LINE : b->bag_color), 0);
+  ui_hide(r.photo, b->photo == NULL);
+  if (b->photo) lv_image_set_src(r.photo, b->photo);
   if (!has) return;
 
   uint8_t selected = m->recipe < b->recipe_count ? m->recipe : 0;

@@ -2,6 +2,7 @@
 // (OPEN_BEANS_URL and OPEN_BEANS_TOKEN in secrets.h):
 //
 //   GET   /api/display               polled every minute, a 304 while nothing changed
+//   GET   /api/display/images/<key>?size=240  each bag photo once, as a PNG thumbnail
 //   PATCH /api/display/recipes/<id>  an edited recipe or a taken grind suggestion
 #pragma once
 
@@ -15,6 +16,7 @@ typedef struct {
   ui_bean_t beans[UI_MAX_BEANS];
   int bean_ids[UI_MAX_BEANS];
   int recipe_ids[UI_MAX_BEANS][UI_MAX_RECIPES];
+  char image_paths[UI_MAX_BEANS][128]; // the photo's path on the display API, "" without one
   uint8_t count;
   int64_t synced_us; // esp_timer time of the last successful fetch, -1 never
   bool failing;      // the last fetch failed

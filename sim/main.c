@@ -161,6 +161,31 @@ static ui_model_t ready_model(void) {
   return m;
 }
 
+/** A square RGB565 stand-in for a bag photo, 240 px like the display's thumbnails: a
+ * bag-shaped dark block with a light label, so the cover crop and the corners show. */
+static const lv_image_dsc_t *test_photo(void) {
+  enum { SIZE = 240 };
+  static uint16_t pixels[SIZE * SIZE];
+  static lv_image_dsc_t dsc;
+  if (dsc.data) return &dsc;
+  for (int y = 0; y < SIZE; y++) {
+    for (int x = 0; x < SIZE; x++) {
+      bool bag = x > 50 && x < 190 && y > 20;
+      bool label = bag && x > 75 && x < 165 && y > 110 && y < 180;
+      uint8_t r = label ? 235 : bag ? 60 : 200, g = label ? 220 : bag ? 40 : 190, b = label ? 190 : bag ? 30 : 175;
+      pixels[y * SIZE + x] = (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+    }
+  }
+  dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+  dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+  dsc.header.w = SIZE;
+  dsc.header.h = SIZE;
+  dsc.header.stride = SIZE * 2;
+  dsc.data_size = sizeof(pixels);
+  dsc.data = (const uint8_t *)pixels;
+  return &dsc;
+}
+
 int main(int argc, char **argv) {
   const char *out = argc > 1 ? argv[1] : "out";
 
@@ -320,6 +345,18 @@ int main(int argc, char **argv) {
   ui_show_picker(beans, 0, -1, "Synced just now");
   render();
   failed |= write_png(out, "picker-empty");
+
+  // bag photos once loaded: a stand-in square photo on two bags and the Ready screen
+  beans[0].photo = test_photo();
+  beans[1].photo = test_photo();
+  ui_show_picker(beans, 4, 1, "Synced just now");
+  render();
+  failed |= write_png(out, "picker-photos");
+  m = ready_model();
+  m.bean.photo = test_photo();
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "ready-photo");
 
   // recipe editor, untouched and after a few taps on + (yield twice, grind once)
   m = ready_model();

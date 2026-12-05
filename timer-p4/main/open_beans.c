@@ -13,13 +13,17 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "libs/lodepng/lodepng.h" // LVGL's PNG decoder (CONFIG_LV_USE_LODEPNG)
+#include "lvgl.h"
 #include "net.h"
 #include "secrets.h"
 
 static const char *TAG = "open_beans";
 
 #define POLL_MS (60 * 1000)
-#define MAX_BODY (128 * 1024) // the whole list; a dozen bags with recipes is about 10 KB
+#define MAX_BODY (256 * 1024) // the list (a dozen bags is about 10 KB) or a photo thumbnail
+#define PHOTO_SIZE 240        // px, square; Open Beans offers 120 and 240
+#define MAX_PHOTOS 32
 #define TIMEOUT_MS 15000
 
 static SemaphoreHandle_t lock;
@@ -101,6 +105,8 @@ static bool parse_list(const char *body, open_beans_list_t *out) {
       out->recipe_ids[out->count][bean->recipe_count] = parse_recipe(r, &bean->recipes[bean->recipe_count]);
       bean->recipe_count++;
     }
+    const cJSON *image = cJSON_GetObjectItemCaseSensitive(b, "image");
+    copy_text(out->image_paths[out->count], sizeof(out->image_paths[0]), cJSON_IsString(image) ? image->valuestring : "");
     out->bean_ids[out->count++] = id;
   }
   cJSON_Delete(root);
@@ -147,6 +153,102 @@ static esp_http_client_handle_t client_for(const char *path, esp_http_client_met
   return client;
 }
 
+// Photos loaded so far, by path. Only the fetch task touches the table; a decoded photo
+// is never freed, since a screen may still show it (a few dozen bags fit easily in PSRAM).
+typedef struct {
+  char path[128];
+  const lv_image_dsc_t *dsc; // NULL: not loaded (yet), see failed
+  bool failed;               // not offered or not decodable: shown as the bag's colour
+} photo_t;
+static photo_t photos[MAX_PHOTOS];
+static int photo_count;
+
+static photo_t *find_photo(const char *path) {
+  for (int i = 0; i < photo_count; i++) {
+    if (strcmp(photos[i].path, path) == 0) return &photos[i];
+  }
+  return NULL;
+}
+
+static void attach_photos(open_beans_list_t *l) {
+  for (int i = 0; i < l->count; i++) {
+    photo_t *p = find_photo(l->image_paths[i]);
+    l->beans[i].photo = p ? p->dsc : NULL;
+  }
+}
+
+/** A PNG as an RGB565 image for LVGL, in PSRAM. */
+static const lv_image_dsc_t *decode_png(const char *png, size_t length) {
+  unsigned char *rgb = NULL;
+  unsigned w, h;
+  unsigned err = lodepng_decode24(&rgb, &w, &h, (const unsigned char *)png, length);
+  if (err) {
+    ESP_LOGW(TAG, "photo not decodable: %s", lodepng_error_text(err));
+    return NULL;
+  }
+  uint16_t *pixels = heap_caps_malloc((size_t)w * h * 2, MALLOC_CAP_SPIRAM);
+  lv_image_dsc_t *dsc = heap_caps_calloc(1, sizeof(*dsc), MALLOC_CAP_SPIRAM);
+  if (!pixels || !dsc) {
+    heap_caps_free(pixels);
+    heap_caps_free(dsc);
+    lv_free(rgb);
+    return NULL;
+  }
+  for (size_t i = 0; i < (size_t)w * h; i++) {
+    const unsigned char *p = &rgb[i * 3];
+    pixels[i] = (uint16_t)(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3));
+  }
+  lv_free(rgb); // lodepng allocates with lv_malloc
+  dsc->header.magic = LV_IMAGE_HEADER_MAGIC;
+  dsc->header.cf = LV_COLOR_FORMAT_RGB565;
+  dsc->header.w = w;
+  dsc->header.h = h;
+  dsc->header.stride = w * 2;
+  dsc->data_size = w * h * 2;
+  dsc->data = (const uint8_t *)pixels;
+  return dsc;
+}
+
+static esp_http_client_handle_t client_for(const char *path, esp_http_client_method_t method, response_t *resp);
+
+/** Downloads the photos the list names that aren't loaded yet. True if any arrived. */
+static bool load_photos(char *buf) {
+  static char paths[UI_MAX_BEANS][128];
+  xSemaphoreTake(lock, portMAX_DELAY);
+  int count = list.count;
+  memcpy(paths, list.image_paths, sizeof(paths));
+  xSemaphoreGive(lock);
+
+  bool loaded = false;
+  for (int i = 0; i < count; i++) {
+    if (!paths[i][0] || find_photo(paths[i]) || photo_count == MAX_PHOTOS) continue;
+    photo_t *p = &photos[photo_count++];
+    copy_text(p->path, sizeof(p->path), paths[i]);
+    char path[160];
+    snprintf(path, sizeof(path), "%.127s?size=%d", paths[i], PHOTO_SIZE);
+    response_t resp = {.body = buf};
+    esp_http_client_handle_t client = client_for(path, HTTP_METHOD_GET, &resp);
+    esp_err_t err = esp_http_client_perform(client);
+    int status = esp_http_client_get_status_code(client);
+    esp_http_client_cleanup(client);
+    if (err == ESP_OK && status == 200 && !resp.too_long) p->dsc = decode_png(buf, resp.length);
+    if (!p->dsc) {
+      // a network error is tried again with the next list; an answer that isn't a photo isn't
+      p->failed = err == ESP_OK;
+      if (!p->failed) photo_count--;
+      ESP_LOGW(TAG, "photo %s: %s, HTTP %d", paths[i], esp_err_to_name(err), status);
+      continue;
+    }
+    loaded = true;
+  }
+  if (loaded) {
+    xSemaphoreTake(lock, portMAX_DELAY);
+    attach_photos(&list);
+    xSemaphoreGive(lock);
+  }
+  return loaded;
+}
+
 /** One poll. Returns true when the list or the sync state changed. */
 static bool fetch(char *buf) {
   response_t resp = {.body = buf, .list = true};
@@ -182,6 +284,7 @@ static bool fetch(char *buf) {
   list.failing = !ok;
   if (ok) list.synced_us = esp_timer_get_time();
   if (fresh) {
+    attach_photos(&parsed);
     parsed.synced_us = list.synced_us;
     parsed.failing = false;
     list = parsed;
@@ -197,6 +300,7 @@ static void fetch_task(void *arg) {
   for (;;) {
     if (net_connected() && buf) {
       if (fetch(buf) && on_changed) on_changed();
+      if (load_photos(buf) && on_changed) on_changed();
       ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(POLL_MS));
     } else {
       ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000)); // waiting for the network
@@ -219,8 +323,14 @@ void open_beans_get(open_beans_list_t *out) {
 void open_beans_describe(char *text, size_t size) {
   xSemaphoreTake(lock, portMAX_DELAY);
   long long ago = list.synced_us < 0 ? -1 : (esp_timer_get_time() - list.synced_us) / 1000000;
-  snprintf(text, size, "\nOpen Beans: %u open bags, %s, last answer %s / HTTP %d, synced %lld s ago\n", list.count,
-           list.failing ? "FAILING" : "ok", esp_err_to_name(last_err), last_status, ago);
+  int loaded = 0, failed = 0;
+  for (int i = 0; i < photo_count; i++) {
+    loaded += photos[i].dsc != NULL;
+    failed += photos[i].failed;
+  }
+  snprintf(text, size,
+           "\nOpen Beans: %u open bags, %s, last answer %s / HTTP %d, synced %lld s ago, photos %d loaded, %d failed\n",
+           list.count, list.failing ? "FAILING" : "ok", esp_err_to_name(last_err), last_status, ago, loaded, failed);
   xSemaphoreGive(lock);
 }
 
