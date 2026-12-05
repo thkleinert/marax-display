@@ -40,6 +40,7 @@ static Row rows[ROWS];
 static MachineData latest;
 static int64_t latest_at = -1; // when `latest` arrived, -1 never
 static int latest_row = -1;
+static uint32_t readings; // valid lines so far
 static bool inverted;           // the V2 sends inverted, the V1 (with the ESP8266 timer) doesn't
 static unsigned long flips;
 
@@ -67,6 +68,7 @@ static void got_line(int r, const char *line) {
     latest = data;
     latest_at = now;
     latest_row = r;
+    readings++;
   } else {
     rows[r].invalid++;
   }
@@ -183,6 +185,14 @@ bool machine_latest(int *hx_temp, int *steam_temp, bool *heating) {
   }
   portEXIT_CRITICAL(&lock);
   return fresh;
+}
+
+void machine_reading(MachineData &data, uint32_t &count, int64_t &at_us) {
+  portENTER_CRITICAL(&lock);
+  data = latest;
+  count = readings;
+  at_us = latest_at;
+  portEXIT_CRITICAL(&lock);
 }
 
 bool machine_pump_running(void) {

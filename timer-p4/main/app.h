@@ -1,7 +1,6 @@
 // What the screens show and what a tap does: the open bags and recipes from Open Beans,
-// the bean picked (kept across restarts), the machine's temperatures and the clock.
-// The rest of the machine state is still sample data until the warm-up and shot logic
-// from ../timer is ported.
+// the bean picked (kept across restarts) and the clock; which screen shows follows the
+// machine's state from timer_logic.cpp.
 #pragma once
 
 /** Shows the first screen and hooks up the taps. Call with the display locked. */

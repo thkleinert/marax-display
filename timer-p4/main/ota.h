@@ -5,5 +5,5 @@
 
 #define OTA_CONFIRM_SECONDS 90
 
-/** Starts the small web server: GET / for the status, POST /ota for an update. */
+/** Starts the web server: the timer page (web.cpp), GET /diag for the wiring and sync, POST /ota for an update. */
 void ota_start(void);

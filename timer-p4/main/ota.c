@@ -14,6 +14,7 @@
 #include "machine_link.h"
 #include "net.h"
 #include "open_beans.h"
+#include "web_server.h"
 #include "secrets.h"
 
 static const char *TAG = "ota";
@@ -111,12 +112,14 @@ void ota_start(void) {
   httpd_handle_t server;
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.recv_wait_timeout = 15;
+  config.max_uri_handlers = 12;
   if (httpd_start(&server, &config) != ESP_OK) {
     ESP_LOGE(TAG, "web server didn't start");
     return;
   }
-  httpd_uri_t status = {.uri = "/", .method = HTTP_GET, .handler = status_get};
+  httpd_uri_t status = {.uri = "/diag", .method = HTTP_GET, .handler = status_get};
   httpd_uri_t update = {.uri = "/ota", .method = HTTP_POST, .handler = ota_post};
   httpd_register_uri_handler(server, &status);
   httpd_register_uri_handler(server, &update);
+  web_register(server);
 }

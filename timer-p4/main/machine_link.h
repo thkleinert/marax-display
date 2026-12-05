@@ -11,6 +11,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -30,4 +31,11 @@ bool machine_pump_running(void);
 
 #ifdef __cplusplus
 }
+#endif
+
+#ifdef __cplusplus
+struct MachineData; // ../../timer/machine.h
+
+/** The latest valid line, the number of valid lines so far and when the last came (esp_timer µs, -1 never). */
+void machine_reading(MachineData &data, uint32_t &readings, int64_t &at_us);
 #endif

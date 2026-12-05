@@ -10,7 +10,8 @@
 #include "esp_netif_sntp.h"
 #include "esp_timer.h"
 #include "lvgl.h"
-#include "machine_link.h"
+#include "board.h"
+#include "timer_logic.h"
 #include "net.h"
 #include "nvs.h"
 #include "open_beans.h"
@@ -30,7 +31,11 @@ static ui_model_t model;
 static open_beans_list_t beans;
 static int picked_id = -1; // Open Beans ids, so the pick survives reordering and restarts
 static int recipe_id = -1;
-static enum { ON_READY, ON_PICKER, ON_EDITOR } showing;
+// ON_AUTO: the screen the machine's state asks for (Ready, warm-up, brewing, ...);
+// the picker and the editor stay until left, or until the pump starts
+static enum { ON_AUTO, ON_PICKER, ON_EDITOR } showing;
+static int auto_screen = -1; // the timer_screen_t shown, -1 to draw it afresh
+#define PICKER_IDLE_MS (2 * 60 * 1000) // the picker or editor goes back after this long untouched
 
 static int find_bean(int id) {
   for (int i = 0; i < beans.count; i++) {
@@ -91,8 +96,14 @@ static void synced_text(char *text, size_t size) {
 
 static void show_ready(void) {
   model.wifi = net_connected();
-  showing = ON_READY;
+  showing = ON_AUTO;
+  auto_screen = TIMER_READY;
   ui_show_ready(&model);
+}
+
+/** Draws the automatic screen again at the next update, e.g. after the list changed. */
+static void redraw(void) {
+  auto_screen = -1;
 }
 
 static void show_picker(void) {
@@ -105,19 +116,22 @@ static void show_picker(void) {
 static void on_nav(ui_nav_t target) {
   switch (target) {
   case UI_NAV_PICKER:
+    timer_dismiss_shot();
     open_beans_refresh();
     show_picker();
     break;
   case UI_NAV_EDITOR:
     if (model.has_bean && model.bean.recipe_count > 0) {
+      timer_dismiss_shot();
       showing = ON_EDITOR;
       ui_show_editor(&model);
     } else {
       show_ready();
     }
     break;
-  default:
-    show_ready();
+  default: // back, cancel, a tap on the screensaver
+    showing = ON_AUTO;
+    redraw();
     break;
   }
 }
@@ -165,7 +179,7 @@ static void grind_saved(bool ok, int id, const ui_recipe_t *stored) {
   display_lock();
   if (ok) take_stored(id, stored);
   else ESP_LOGW(TAG, "grind suggestion not saved, the next sync shows the stored value");
-  if (showing == ON_READY) show_ready();
+  if (showing == ON_AUTO) redraw();
   display_unlock();
 }
 
@@ -174,6 +188,7 @@ static void on_save(const ui_recipe_t *edited) {
 }
 
 static void on_grind(float grind) {
+  timer_dismiss_shot();
   if (model.has_bean && recipe_id >= 0) {
     ui_recipe_t changed = model.bean.recipes[model.recipe];
     changed.grind = grind;
@@ -193,45 +208,59 @@ static void beans_changed(void) {
                    memcmp(fresh.bean_ids, beans.bean_ids, sizeof(beans.bean_ids)) == 0;
   beans = fresh;
   apply_pick();
-  if (showing == ON_READY) show_ready();
+  if (showing == ON_AUTO) redraw();
   if (showing == ON_PICKER && !same_bags) show_picker(); // not on every sync: it would reset the scrolling
   display_unlock();
 }
 
-// once a second: WiFi symbol, machine temperatures, clock
-static void tick(lv_timer_t *timer) {
-  bool changed = model.wifi != net_connected();
+static void set_backlight(int percent) {
+  static int now = -1;
+  if (percent != now) board_backlight(percent);
+  now = percent;
+}
 
-  int hx, steam;
-  bool heating;
-  if (machine_latest(&hx, &steam, &heating) &&
-      (hx != model.hx_temp || steam != model.steam_temp || heating != model.heating)) {
-    model.hx_temp = hx;
-    model.steam_temp = steam;
-    model.heating = heating;
-    changed = true;
-  }
-
+static bool update_clock(void) {
   time_t now = time(NULL);
   struct tm local;
   localtime_r(&now, &local);
-  if (local.tm_year + 1900 >= 2025 && (local.tm_hour != model.hour || local.tm_min != model.minute)) {
-    model.hour = local.tm_hour;
-    model.minute = local.tm_min;
-    changed = true;
-  }
+  if (local.tm_year + 1900 < 2025 || (local.tm_hour == model.hour && local.tm_min == model.minute)) return false;
+  model.hour = local.tm_hour;
+  model.minute = local.tm_min;
+  return true;
+}
 
-  if (showing == ON_READY && changed) show_ready();
+// every 100 ms: the machine's state decides the screen, see timer_logic.h
+static void update(lv_timer_t *timer) {
+  uint32_t inactive = lv_display_get_inactive_time(NULL);
+  timer_screen_t screen = timer_update(&model, inactive);
+  bool changed = update_clock();
+  changed |= model.wifi != net_connected();
+  model.wifi = net_connected();
+  set_backlight(screen == TIMER_OFF ? 0 : screen == TIMER_SCREENSAVER ? 30 : 80);
+
+  if (showing != ON_AUTO) {
+    if (screen != TIMER_BREWING && inactive < PICKER_IDLE_MS) return;
+    showing = ON_AUTO; // the pump started, or nobody touched it for a while
+    auto_screen = -1;
+  }
+  static int64_t drawn_at;
+  int64_t now = esp_timer_get_time() / 1000;
+  // brewing counts up live; the others change at most once a second
+  bool due = screen != auto_screen || changed || screen == TIMER_BREWING || now - drawn_at >= 1000;
+  if (!due) return;
+  drawn_at = now;
+  auto_screen = screen;
+  switch (screen) {
+  case TIMER_WARMUP: ui_show_warmup(&model); break;
+  case TIMER_OUT_OF_RANGE: ui_show_out_of_range(&model); break;
+  case TIMER_BREWING: ui_show_brewing(&model); break;
+  case TIMER_SHOT_DONE: ui_show_shot_done(&model); break;
+  case TIMER_SCREENSAVER: ui_show_screensaver(&model); break;
+  default: ui_show_ready(&model); break; // TIMER_OFF too: the backlight is off
+  }
 }
 
 void app_start(void) {
-  // machine values the firmware doesn't measure yet
-  model.status = UI_STATUS_READY;
-  model.heating = true;
-  model.hx_temp = 93;
-  model.steam_temp = 124;
-  model.brew_min = 93;
-  model.brew_max = 94;
   model.hour = -1; // no clock until the time comes from the network
   beans.synced_us = -1;
 
@@ -242,8 +271,9 @@ void app_start(void) {
   ui_set_recipe_cb(on_recipe);
   ui_set_grind_cb(on_grind);
   ui_set_save_cb(on_save);
-  show_ready();
-  lv_timer_create(tick, 1000, NULL);
+  timer_start();
+  update(NULL);
+  lv_timer_create(update, 100, NULL);
 }
 
 void app_start_network(void) {

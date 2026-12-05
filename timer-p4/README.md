@@ -17,7 +17,10 @@ runs on the board.
 - [ ] Board bring-up: display, touch, WiFi through the C6 and updates over WiFi are
       running on the board; machine serial and reed switch are read and shown on the
       status page
-- [ ] Machine and warm-up logic from `../timer` on the new board
+- [x] Machine and warm-up logic from `../timer` (`main/timer_logic.cpp`): status, warm-up
+      with its curve, shot detection and counter, screensaver, display off, and the
+      timer's web page at `http://marax-display.local/` with the same API
+- [ ] Bag photos on the picker and the Ready screen
 - [x] Open Beans: the open bags and recipes, polled every minute; edited recipes and taken
       grind suggestions are saved back ([display API](https://github.com/thkleinert/open-beans/pull/2)).
       The picked bean is kept across restarts; the clock comes from NTP (`TIMEZONE` in secrets.h)
@@ -61,7 +64,7 @@ machine TX ──[ 1 kΩ ]──┬──► column 4
 ```
 
 Leave the far end alone: the four outer pins of columns 10–13 belong to the C6.
-`http://marax-display.local/` shows what arrives on each row: lines read and damaged, the
+`http://marax-display.local/diag` shows what arrives on each row: lines read and damaged, the
 serial polarity (found by itself; the V2 sends inverted, our V1 doesn't), and the reed
 switch with how long it was last closed.
 
@@ -111,14 +114,15 @@ idf.py build && ../tools/ota-p4.sh
 
 It posts the build to `http://marax-display.local/ota` with `OTA_PASSWORD`. The display
 restarts into it, and if the new build doesn't reach the network within 90 seconds, it
-goes back to the previous one by itself. `http://marax-display.local/` shows the running
-version.
+goes back to the previous one by itself. `http://marax-display.local/diag` shows the
+running version.
 
 ## Layout
 
 ```
 main/              the firmware: board.c (panel, touch, backlight), display.c (LVGL),
-                   net.c (WiFi, mDNS), ota.c (updates, status page), machine_link.cpp
+                   net.c (WiFi, mDNS), ota.c (updates, /diag), web.cpp (the timer's web page),
+                   timer_logic.cpp (status, warm-up, shots), machine_link.cpp
                    (serial line, reed switch), open_beans.c (display API), app.c (what the
                    screens show, what taps do), main.c
 src/ui/            the screens, plain C on LVGL 9, shared by the firmware and sim/
