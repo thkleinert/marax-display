@@ -15,8 +15,8 @@ runs on the board.
 - [x] All screens in LVGL 9, rendered on a PC: Ready, warm-up, out of the brew range,
       brewing, shot done, bean picker, recipe editor, screensaver
 - [ ] Board bring-up: display, touch, WiFi through the C6 and updates over WiFi are
-      written, with sample data on the screens (`main/demo.c`); not yet confirmed on
-      the board. Machine serial and reed switch to come
+      running on the board with sample data on the screens (`main/demo.c`); machine
+      serial and reed switch are read and shown on the status page
 - [ ] Machine and warm-up logic from `../timer` on the new board
 - [ ] Open Beans: fetch the open bags, adjust recipes ([display API](https://github.com/thkleinert/open-beans/pull/2))
 
@@ -32,9 +32,36 @@ onto it (`DISPLAY_ROTATION`, 90 or 270).
 | LCD reset / backlight (PWM) | 5 / 23 |
 | Touch I2C SDA / SCL (GT911 at 0x5D) | 7 / 8 |
 | C6 over SDIO: CLK, CMD, D0–D3 / C6 reset | 18, 19, 14–17 / 54 |
-| Planned: machine serial RX / reed switch (header JP1) | 32 / 28 |
+| Machine serial, reed switch | header JP1, see below |
 
-Don't wire anything to JP1 pins 20, 22, 24 and 26: they belong to the C6.
+### Wiring the Machine
+
+The 2×13 header JP1 on the back: pin 1 is at the end above the two USB-C ports, the odd
+pins form the row towards the middle of the board ([Guition's pin map](https://make.net.za/wp-content/uploads/2026/03/3ME3072_F.webp)).
+Counted in columns from the USB-C end, both pins of columns 4–6 are free GPIOs, so each
+wire goes to a column and works in either row; the firmware listens on both
+(`main/machine_link.cpp`):
+
+| JP1 column | Inner / outer row | Connected to |
+|---|---|---|
+| 1–2 | 3V3 / 5V | nothing |
+| 3 | GND / GND | machine GND, the divider's 2 kΩ, the reed switch's other side |
+| 4 | GPIO52 / GPIO33 | machine TX through a 1 kΩ / 2 kΩ divider (the Gicar board is a 5 V system) |
+| 5 | GPIO51 / GPIO31 | machine RX (3.3 V is enough for it) |
+| 6 | GPIO50 / GPIO30 | reed switch |
+
+```
+machine TX ──[ 1 kΩ ]──┬──► column 4
+                       │
+                   [ 2 kΩ ]
+                       │
+                      GND (column 3)
+```
+
+Leave the far end alone: the four outer pins of columns 10–13 belong to the C6.
+`http://marax-display.local/` shows what arrives on each row: lines read and damaged, the
+serial polarity (found by itself; the V2 sends inverted, our V1 doesn't), and the reed
+switch with how long it was last closed.
 
 Sources: the panel's init sequence is from ESPHome's
 [`JC4880P443` model](https://github.com/esphome/esphome/blob/dev/esphome/components/mipi_dsi/models/guition.py),
@@ -89,7 +116,8 @@ version.
 
 ```
 main/              the firmware: board.c (panel, touch, backlight), display.c (LVGL),
-                   net.c (WiFi, mDNS), ota.c (updates), demo.c (sample data), main.c
+                   net.c (WiFi, mDNS), ota.c (updates, status page), machine_link.cpp
+                   (serial line, reed switch), demo.c (sample data), main.c
 src/ui/            the screens, plain C on LVGL 9, shared by the firmware and sim/
   ui.h             the model the firmware fills and the calls to show screens
   ui_theme.h       colours, icons and small builders

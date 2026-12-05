@@ -11,6 +11,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "machine_link.h"
 #include "net.h"
 #include "secrets.h"
 
@@ -33,9 +34,10 @@ static esp_err_t send_error(httpd_req_t *req, const char *status, const char *te
 static esp_err_t status_get(httpd_req_t *req) {
   const esp_app_desc_t *app = esp_app_get_description();
   const esp_partition_t *running = esp_ota_get_running_partition();
-  char text[192];
-  snprintf(text, sizeof(text), "maraXcode display %s\nbuilt %s %s\nrunning from %s\nup %lld s\n", app->version,
+  static char text[1536]; // the server handles one request at a time
+  int used = snprintf(text, sizeof(text), "maraXcode display %s\nbuilt %s %s\nrunning from %s\nup %lld s\n", app->version,
            app->date, app->time, running->label, esp_timer_get_time() / 1000000);
+  machine_describe(text + used, sizeof(text) - used);
   httpd_resp_set_type(req, "text/plain");
   return httpd_resp_sendstr(req, text);
 }

@@ -7,6 +7,7 @@
 #include "display.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "machine_link.h"
 #include "net.h"
 #include "nvs_flash.h"
 #include "ota.h"
@@ -32,6 +33,7 @@ void app_main(void) {
   display_unlock();
   board_backlight(80);
 
+  machine_start();
   net_start();
   ota_start();
 }

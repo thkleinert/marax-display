@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "lvgl.h"
+#include "machine_link.h"
 #include "net.h"
 #include "ui.h"
 
@@ -86,9 +87,20 @@ static void on_save(const ui_recipe_t *edited) {
   ui_editor_set_state(UI_SAVE_IDLE);
 }
 
-// keeps the WiFi symbol current while the Ready screen is up
+// keeps the WiFi symbol current while the Ready screen is up, and once the machine is
+// wired, its temperatures (the rest stays sample data)
 static void refresh(lv_timer_t *timer) {
-  if (showing == ON_READY && model.wifi != net_connected()) show_ready();
+  int hx, steam;
+  bool heating;
+  bool changed = model.wifi != net_connected();
+  if (machine_latest(&hx, &steam, &heating) &&
+      (hx != model.hx_temp || steam != model.steam_temp || heating != model.heating)) {
+    model.hx_temp = hx;
+    model.steam_temp = steam;
+    model.heating = heating;
+    changed = true;
+  }
+  if (showing == ON_READY && changed) show_ready();
 }
 
 void demo_start(void) {
