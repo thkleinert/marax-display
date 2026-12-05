@@ -1,10 +1,11 @@
 dependencies:
-  idf: ">=6.1.0,<6.2.0"
-  lvgl/lvgl: "==9.6.0" # the same LVGL the PNG renderer in sim/ uses
-  espressif/esp_lcd_st7701: "^2.0.2"
-  espressif/esp_lcd_touch_gt911: "^1.2.1"
+  idf: '>=6.1.0,<6.2.0'
+  lvgl/lvgl: ==9.6.0   # the same LVGL the PNG renderer in sim/ uses
+  espressif/esp_lcd_st7701: ^2.0.2
+  espressif/esp_lcd_touch_gt911: ^1.2.1
   # WiFi through the ESP32-C6: the C6 ships with esp_hosted 2.3 firmware, which
   # esp_hosted 2.11 hosts are known to work with on this board
-  espressif/esp_wifi_remote: "^1.6"
-  espressif/esp_hosted: "~2.11"
-  espressif/mdns: "^1.8"
+  espressif/esp_wifi_remote: ^1.6
+  espressif/esp_hosted: ~2.11
+  espressif/mdns: ^1.8
+  espressif/cjson: ^1

@@ -15,10 +15,12 @@ runs on the board.
 - [x] All screens in LVGL 9, rendered on a PC: Ready, warm-up, out of the brew range,
       brewing, shot done, bean picker, recipe editor, screensaver
 - [ ] Board bring-up: display, touch, WiFi through the C6 and updates over WiFi are
-      running on the board with sample data on the screens (`main/demo.c`); machine
-      serial and reed switch are read and shown on the status page
+      running on the board; machine serial and reed switch are read and shown on the
+      status page
 - [ ] Machine and warm-up logic from `../timer` on the new board
-- [ ] Open Beans: fetch the open bags, adjust recipes ([display API](https://github.com/thkleinert/open-beans/pull/2))
+- [x] Open Beans: the open bags and recipes, polled every minute; edited recipes and taken
+      grind suggestions are saved back ([display API](https://github.com/thkleinert/open-beans/pull/2)).
+      The picked bean is kept across restarts; the clock comes from NTP (`TIMEZONE` in secrets.h)
 
 ## The Board
 
@@ -117,7 +119,8 @@ version.
 ```
 main/              the firmware: board.c (panel, touch, backlight), display.c (LVGL),
                    net.c (WiFi, mDNS), ota.c (updates, status page), machine_link.cpp
-                   (serial line, reed switch), demo.c (sample data), main.c
+                   (serial line, reed switch), open_beans.c (display API), app.c (what the
+                   screens show, what taps do), main.c
 src/ui/            the screens, plain C on LVGL 9, shared by the firmware and sim/
   ui.h             the model the firmware fills and the calls to show screens
   ui_theme.h       colours, icons and small builders

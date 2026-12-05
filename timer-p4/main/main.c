@@ -1,9 +1,9 @@
 // maraXcode on the ESP32-P4 display: screens from src/ui on the Guition JC4880P443C, WiFi
-// through its ESP32-C6, updates over WiFi. The machine and Open Beans come next; until
-// then the screens show sample data (demo.c).
+// through its ESP32-C6, updates over WiFi, the open bags and recipes from Open Beans and
+// the machine's temperatures. The warm-up and shot logic is still to be ported (app.c).
 
 #include "board.h"
-#include "demo.h"
+#include "app.h"
 #include "display.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
@@ -29,11 +29,12 @@ void app_main(void) {
   display_start(&board);
   display_lock();
   ui_init();
-  demo_start();
+  app_start();
   display_unlock();
   board_backlight(80);
 
   machine_start();
   net_start();
+  app_start_network();
   ota_start();
 }
