@@ -9,7 +9,7 @@
  * picture is upside down for the way the display is mounted.
  */
 #ifndef DISPLAY_ROTATION
-#define DISPLAY_ROTATION 90
+#define DISPLAY_ROTATION 270
 #endif
 
 /** Sets up LVGL on the board and starts its task. */
