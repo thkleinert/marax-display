@@ -1,4 +1,4 @@
-// Parses the machine's serial output. Kept free of Arduino code so it can be tested on a computer,
+// Parses the machine's serial output. Plain C++, no ESP-IDF, so it can be tested on a computer,
 // see test/machine_test.cpp.
 #pragma once
 #include <stdio.h>

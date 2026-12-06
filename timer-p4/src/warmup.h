@@ -1,4 +1,4 @@
-// Detects the end of the warm-up after switching on. Kept free of Arduino code so it can be
+// Detects the end of the warm-up after switching on. Plain C++, no ESP-IDF, so it can be
 // tested on a computer, see test/warmup_test.cpp.
 //
 // After switching on, the hx temperature rises, overshoots and falls back into the brew range.

@@ -1,7 +1,8 @@
-timer/secrets.h
+# credentials, see timer-p4/secrets.h.example
+secrets.h
+# build outputs
 sim/build/
 sim/out/
-timer-p4/secrets.h
 timer-p4/build/
 timer-p4/managed_components/
 timer-p4/sdkconfig

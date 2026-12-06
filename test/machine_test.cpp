@@ -1,5 +1,5 @@
 // Checks the parser of the machine's serial output.
-// Build and run on a computer:  g++ -std=c++17 -I../timer machine_test.cpp -o machine_test && ./machine_test
+// Build and run on a computer:  g++ -std=c++17 -I timer-p4/src test/machine_test.cpp -o /tmp/machine_test && /tmp/machine_test
 #include <cstdio>
 #include "machine.h"
 

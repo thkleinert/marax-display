@@ -1,4 +1,4 @@
-// web page served at http://marax-timer.local, polls /api/status every second and /api/history every 10 s while visible
+// web page served at http://marax-display.local, polls /api/status every second and /api/history every 10 s while visible
 const char WEB_PAGE[] PROGMEM = R"html(<!doctype html>
 <html lang="en">
 <head>

@@ -1,4 +1,4 @@
-// The timer's logic from ../timer/timer.ino on the display: machine status, warm-up,
+// The timer's logic, ported from the ESP8266/OLED timer (git tag esp8266-oled): machine status, warm-up,
 // pump and shot detection, the shot counter, screensaver and display off, the brew range,
 // and the history for the web page. Everything runs in LVGL's task (app.c calls
 // timer_update every 100 ms); the web server's calls take the display lock.

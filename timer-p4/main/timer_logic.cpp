@@ -9,12 +9,12 @@
 #include "esp_timer.h"
 #include "machine_link.h"
 #include "nvs.h"
-#include "../../timer/machine.h" // parser and medianOf3, tested in test/machine_test.cpp
-#include "../../timer/warmup.h"  // end of the warm-up, tested in test/warmup_test.cpp
+#include "../src/machine.h" // parser and medianOf3, tested in test/machine_test.cpp
+#include "../src/warmup.h"  // end of the warm-up, tested in test/warmup_test.cpp
 
 static const char *TAG = "timer";
 
-// the ESP8266 timer's settings, see ../timer/timer.ino
+// the same settings as the ESP8266/OLED timer (git tag esp8266-oled)
 static const int64_t SCREENSAVER_TIMEOUT = 15LL * 60 * 1000;      // ms without activity until the screensaver
 static const uint32_t SCREENSAVER_WAKE_SECONDS = 10;              // shorter pump runs end the screensaver only briefly
 static const int64_t SCREENSAVER_SHORT_TIMEOUT = 5LL * 60 * 1000; // ms until it returns after such a short run

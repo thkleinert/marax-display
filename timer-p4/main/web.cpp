@@ -1,5 +1,5 @@
-// The ESP8266 timer's web page on the display, with the same API, so the page in
-// ../timer/web.h works unchanged:
+// The timer's web page, with the same API as the ESP8266/OLED timer had, so the page in
+// web_page.h works unchanged:
 //
 //   GET  /                 the page: status, temperature chart, recent shots, settings
 //   GET  /api/status       JSON, polled every second
@@ -21,7 +21,7 @@ extern "C" {
 #include "timer_logic.h"
 
 #define PROGMEM
-#include "../../timer/web.h" // WEB_PAGE
+#include "web_page.h" // WEB_PAGE
 
 static bool same_secret(const char *a, const char *b) {
   size_t la = strlen(a), lb = strlen(b);

@@ -9,7 +9,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "../../timer/machine.h" // the parser the ESP8266 timer uses, tested in test/machine_test.cpp
+#include "../src/machine.h" // the serial-line parser, tested in test/machine_test.cpp
 
 static const char *TAG = "machine";
 
