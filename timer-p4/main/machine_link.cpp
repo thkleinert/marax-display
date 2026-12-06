@@ -24,9 +24,15 @@ static const int REED[ROWS] = {50, 30};         // column 6: reed switch
 #define REQUEST_AFTER_US (5 * 1000000LL)  // no data for this long: send XON again, like the ESP8266
 #define FLIP_AFTER_US (10 * 1000000LL)    // no valid line for this long: try the other polarity
 #define FRESH_US (5 * 1000000LL)          // how long a reading counts as current
-// The vibratory pump's magnet makes the reed switch flutter at 50 Hz while it runs, so a
-// closure counts for this long after the switch last closed; an interrupt catches every
-// closing edge, however short. The timer logic adds its own 500 ms before the pump stops.
+// The vibratory pump's magnet makes the reed switch flutter at 50 Hz while it runs; at
+// other times it may stay closed. The serial wire next to it in the cable couples a short
+// spike into it with every line the machine sends, once a second. So the pump counts as
+// running while the switch has stayed closed for REED_SOLID_US, or closed REED_FLUTTER_EDGES
+// times within REED_FLUTTER_US (an interrupt catches every closing edge), and for
+// REED_HOLD_US after either. The timer logic adds its own 500 ms before the pump stops.
+#define REED_SOLID_US (30 * 1000LL)
+#define REED_FLUTTER_EDGES 3
+#define REED_FLUTTER_US (100 * 1000LL)
 #define REED_HOLD_US (100 * 1000LL)
 
 struct Row {
@@ -48,14 +54,21 @@ static bool inverted;           // the V2 sends inverted, the V1 (with the ESP82
 static unsigned long flips;
 static volatile unsigned long edges[ROWS]; // level changes on the machine TX pins, for the status page
 
-static volatile int64_t reed_closed_at[ROWS] = {-1, -1}; // esp_timer µs of the last closing edge
+// per row, under `lock`: the last closing edges (esp_timer µs, a ring), and the last time
+// the switch counted as closed
+static int64_t reed_closings[ROWS][REED_FLUTTER_EDGES];
+static unsigned reed_closings_next[ROWS];
+static int64_t reed_closed_at[ROWS] = {-1, -1};
 static volatile unsigned long reed_edges[ROWS];
 
 static void IRAM_ATTR reed_edge(void *arg) {
   int r = (int)(intptr_t)arg;
   portENTER_CRITICAL_ISR(&lock);
   reed_edges[r] = reed_edges[r] + 1;
-  if (gpio_get_level((gpio_num_t)REED[r]) == 0) reed_closed_at[r] = esp_timer_get_time();
+  if (gpio_get_level((gpio_num_t)REED[r]) == 0) {
+    reed_closings[r][reed_closings_next[r]] = esp_timer_get_time();
+    reed_closings_next[r] = (reed_closings_next[r] + 1) % REED_FLUTTER_EDGES;
+  }
   portEXIT_CRITICAL_ISR(&lock);
 }
 
@@ -99,7 +112,12 @@ static void poll_reed(int64_t now) {
   for (int r = 0; r < ROWS; r++) {
     bool level_closed = gpio_get_level((gpio_num_t)REED[r]) == 0;
     portENTER_CRITICAL(&lock);
-    if (level_closed) reed_closed_at[r] = now;
+    // the ring's oldest entry is the REED_FLUTTER_EDGES-th last closing edge, the newest the last
+    int64_t oldest = reed_closings[r][reed_closings_next[r]];
+    int64_t newest = reed_closings[r][(reed_closings_next[r] + REED_FLUTTER_EDGES - 1) % REED_FLUTTER_EDGES];
+    bool solid = level_closed && newest > 0 && now - newest >= REED_SOLID_US;
+    bool flutter = oldest > 0 && now - oldest < REED_FLUTTER_US;
+    if (solid || flutter) reed_closed_at[r] = now;
     bool closed = reed_closed_at[r] >= 0 && now - reed_closed_at[r] < REED_HOLD_US;
     Row &row = rows[r];
     if (row.reed_closed != closed) {
