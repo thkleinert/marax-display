@@ -20,6 +20,8 @@
 #include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "open_beans.h" // open_beans_enabled
+#include "ota.h"        // ota_password_ok
 #include "ui.h"
 
 static const char *TAG = "camera";
@@ -523,6 +525,7 @@ static esp_err_t to_jpeg(const uint8_t *frame, uint8_t **jpeg, size_t *size, cha
 }
 
 static esp_err_t camera_get(httpd_req_t *req) {
+  if (!ota_password_ok(req)) return ESP_OK;
   if (xSemaphoreTake(busy, 0) != pdTRUE) {
     httpd_resp_set_status(req, "503 Service Unavailable");
     return httpd_resp_sendstr(req, "The camera is busy (the scan screen may be using it).\n");
@@ -713,6 +716,10 @@ void camera_take_photo(uint32_t session) {
 }
 
 void camera_describe(char *text, size_t size) {
+  if (!open_beans_enabled()) {
+    snprintf(text, size, "camera: off (only used to scan bags for Open Beans)\n");
+    return;
+  }
   snprintf(text, size,
            "camera capture (GET /camera.jpg): %s\ncamera preview (scan screen): %s\n"
            "PSRAM free %u KB, largest block %u KB; internal RAM free %u KB, largest block %u KB, lowest %u KB\n",
@@ -724,6 +731,8 @@ void camera_describe(char *text, size_t size) {
 }
 
 void camera_register(httpd_handle_t server) {
+  // the camera is only there to scan bags for Open Beans: without it, no task, no route
+  if (!open_beans_enabled()) return;
   busy = xSemaphoreCreateMutex();
   frame_done = xSemaphoreCreateBinary();
   // its stack in PSRAM: internal RAM is scarce, and this task never writes to flash

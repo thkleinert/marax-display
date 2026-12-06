@@ -24,8 +24,10 @@ display. The left one of the pair resets the board; the one on the camera side i
 battery charger's power key. The camera is an OV02C10 (id 0x5602 at I2C 0x36) on MIPI-CSI, 2 lanes RAW10,
 running on its own 24 MHz oscillator. Espressif's camera driver doesn't support it, so
 `main/camera.c` sets it up itself with the vendor's register table: `GET /camera.jpg`
-powers it up, exposes in software, takes one 1920×1080 still through the ISP and the
-JPEG encoder and stops it again; `/diag` shows the last capture. The sensor sits turned
+(with the `X-OTA-Password` header) powers it up, exposes in software, takes one
+1920×1080 still through the ISP and the JPEG encoder and stops it again; `/diag` shows the
+last capture. Without Open Beans the camera task isn't started and `/camera.jpg` isn't
+served. The sensor sits turned
 and mirrored against the screen; the firmware turns its pictures upright.
 
 The scan screen runs the sensor at 5 frames a second instead of 15: each frame is written
@@ -88,9 +90,8 @@ and the pin map from a [schematic-traced reference](https://github.com/alexex199
       The picked bean is kept across restarts; the clock comes from NTP (`TIMEZONE` in secrets.h)
 - [x] Scanning a new bag: the camera's live picture at 5 frames a second, the photo, and
       the result on the display
-- [ ] Scanning end to end: needs `POST /api/display/scan` and `/api/display/beans` in Open
-      Beans ([open-beans#6](https://github.com/thkleinert/open-beans/pull/6)); until then the
-      display says scanning isn't set up
+- [x] Scanning end to end: the photo goes to `POST /api/display/scan`, the bag it reads is
+      added through `/api/display/beans` ([open-beans#6](https://github.com/thkleinert/open-beans/pull/6))
 
 ## Layout
 
@@ -134,7 +135,8 @@ and the firmware decides what to show.
 
 **Without Open Beans** (`OPEN_BEANS_URL` empty), `open_beans_enabled()` is false:
 `open_beans_start` starts no task, the scan and save calls return at once and make no
-requests, and `/diag` says Open Beans isn't set up. `app.c` sets `model.open_beans` to
+requests, the camera task isn't started and `/camera.jpg` isn't registered, and `/diag`
+says Open Beans isn't set up. `app.c` sets `model.open_beans` to
 false, so Ready hides the bean card and shows the default target zone instead, the
 brewing screen names that zone, and `on_nav` ignores the picker and the scan.
 

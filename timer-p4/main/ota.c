@@ -64,12 +64,18 @@ static esp_err_t status_get(httpd_req_t *req) {
   return httpd_resp_sendstr(req, text);
 }
 
-static esp_err_t ota_post(httpd_req_t *req) {
+bool ota_password_ok(httpd_req_t *req) {
   char password[96] = "";
-  if (httpd_req_get_hdr_value_str(req, "X-OTA-Password", password, sizeof(password)) != ESP_OK ||
-      !same_secret(password, OTA_PASSWORD)) {
-    return send_error(req, "401 Unauthorized", "Wrong or missing X-OTA-Password.\n");
+  if (httpd_req_get_hdr_value_str(req, "X-OTA-Password", password, sizeof(password)) == ESP_OK &&
+      same_secret(password, OTA_PASSWORD)) {
+    return true;
   }
+  send_error(req, "401 Unauthorized", "Wrong or missing X-OTA-Password.\n");
+  return false;
+}
+
+static esp_err_t ota_post(httpd_req_t *req) {
+  if (!ota_password_ok(req)) return ESP_OK;
   const esp_partition_t *slot = esp_ota_get_next_update_partition(NULL);
   if (!slot || req->content_len == 0 || req->content_len > slot->size) {
     return send_error(req, "400 Bad Request", "No build, or it doesn't fit.\n");

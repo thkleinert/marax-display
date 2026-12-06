@@ -10,7 +10,12 @@
 #include "esp_http_server.h"
 #include "lvgl.h"
 
-/** Registers GET /camera.jpg: one 1920x1080 frame, auto-exposed in software, as JPEG. */
+/**
+ * Starts the camera task and registers GET /camera.jpg: one 1920x1080 frame, auto-exposed
+ * in software, as JPEG, for requests with the OTA password in X-OTA-Password (401
+ * otherwise). Does nothing when Open Beans isn't set up: the camera is only used to scan
+ * bags, so it stays off then.
+ */
 void camera_register(httpd_handle_t server);
 
 /** The last capture's and the last live picture's result, for /diag. */

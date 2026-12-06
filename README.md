@@ -143,7 +143,7 @@ and the brightness are kept in flash and survive power cuts and updates.
 
 - **Guition JC4880P443C** (`_I_W_Y`): ESP32-P4 with 16 MB flash and 32 MB PSRAM, a 4.3"
   480×800 IPS panel (ST7701S, MIPI-DSI) with GT911 touch, an ESP32-C6 for WiFi, and an
-  OV02C10 camera (only used for scanning bags). The firmware shows its screens landscape.
+  OV02C10 camera (only used for scanning bags into Open Beans, off without it). The firmware shows its screens landscape.
 - A **reed switch** next to the Mara X's pump, closed while the pump runs.
 - A connection to the machine's **serial interface** (TX, RX, GND).
 - A **1 kΩ and a 2 kΩ resistor** for the divider on the machine's TX line.
@@ -254,8 +254,9 @@ and adds bags scanned with the camera. Set `OPEN_BEANS_URL` to your instance and
 Espresso Machine Display").
 
 To run without it, leave `OPEN_BEANS_URL` empty (`""`). The display then makes no
-requests to Open Beans, Ready shows no bean card and nothing opens the picker or the
-camera; every shot is timed against the 25–35 s default zone.
+requests to Open Beans, Ready shows no bean card and nothing opens the picker; the camera
+stays off and `/camera.jpg` isn't served. Every shot is timed against the 25–35 s default
+zone.
 
 ## Web Page and API
 
@@ -276,17 +277,23 @@ single self-contained page with light and dark mode and no external requests.
 | `GET /api/history` | Coffee and steam temperature every 10 s for the last hour (oldest first, `0` = no data) and the recent shots |
 | `POST /api/shot-count` | Sets the shot count; form fields `count` and `password` (the OTA password) |
 | `POST /api/brew-range` | Sets the brew range in °C; form fields `min`, `max` and `password` |
-| `GET /diag` | Plain-text diagnostics: version, serial line, reed switch, Open Beans, camera |
-| `GET /camera.jpg` | Takes a still with the camera |
+| `GET /diag` | Plain-text diagnostics: version, serial line, reed switch, Open Beans, camera (no password) |
+| `GET /camera.jpg` | Takes a 1920×1080 still with the camera, with the `X-OTA-Password` header; only when Open Beans is set up |
 | `POST /ota` | A new firmware build, with the `X-OTA-Password` header |
 
 ```bash
 curl http://marax-display.local/api/status
+curl -H "X-OTA-Password: <OTA_PASSWORD>" -o still.jpg http://marax-display.local/camera.jpg
 ```
 
-Everything is plain HTTP on your local network; only the settings and updates need the
-password. Anyone on the network can read the status and take a camera still, so keep the
-display on a network you trust.
+Everything is plain HTTP on your local network. The settings, updates and camera stills
+need the OTA password (it travels unencrypted, like everything else here); a wrong or
+missing one gets `401`. The page, `/api/status`, `/api/history` and `/diag` need none.
+`/diag` shows the firmware version and uptime, what arrives on the serial line and the
+reed switch, the button and I2C bus, how the last Open Beans sync, camera still and scan
+went, and free memory; it shows no passwords, tokens, WiFi details or the Open Beans
+address. Anyone on the network can read these, so keep the display on a network you
+trust.
 
 ## Simulator and Tests
 
