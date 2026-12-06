@@ -1,5 +1,5 @@
 // Brewing: the shot time in large digits, the recipe it's pulled for and a bar with the
-// target zone around the recipe's time. Mockup artboard 4.
+// target zone around the recipe's time.
 
 #include <stdio.h>
 

@@ -1,5 +1,5 @@
 // The shot just pulled: its time judged against the recipe, the last shots, and a grind
-// setting to try next when it ran too fast or too slow. Mockup artboard 5.
+// setting to try next when it ran too fast or too slow.
 
 #include <stdio.h>
 #include <stdlib.h>

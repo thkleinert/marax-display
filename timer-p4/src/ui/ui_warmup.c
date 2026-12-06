@@ -1,5 +1,5 @@
 // Warm-up screen: how long until the machine is ready, the coffee temperature so far and
-// where it's heading, and how far the warm-up has come. Mockup artboard 2.
+// where it's heading, and how far the warm-up has come.
 
 #include <stdio.h>
 

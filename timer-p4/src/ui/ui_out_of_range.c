@@ -1,5 +1,5 @@
 // Out of the brew range, typically after a shot or steaming: nothing but the temperature,
-// large, and where it's heading. Mockup artboard 3.
+// large, and where it's heading.
 
 #include <stdio.h>
 

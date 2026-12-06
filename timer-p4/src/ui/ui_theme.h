@@ -1,5 +1,4 @@
-// Colours, spacing and small builders shared by all screens, taken from the
-// mockups (https://claude.ai/artifact/Vf7nTAnb7ENR5xcea6Ysi4).
+// Colours, spacing and small builders shared by all screens.
 #pragma once
 
 #include "lvgl.h"

@@ -1,5 +1,5 @@
 // "Which bean are you grinding?": the open bags from Open Beans side by side, the one
-// picked now marked, and at the end a card to scan a new bag. Mockup artboard 6.
+// picked now marked, and at the end a card to scan a new bag.
 
 #include <stdio.h>
 #include <string.h>

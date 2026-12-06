@@ -1,5 +1,5 @@
 // Ready screen: coffee temperature against the brew range on the left, the bean being
-// ground and its Open Beans recipe on the right. Mockup artboard 1.
+// ground and its Open Beans recipe on the right.
 
 #include <stdio.h>
 #include <string.h>

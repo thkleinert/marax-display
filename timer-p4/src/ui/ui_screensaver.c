@@ -1,6 +1,5 @@
 // Screensaver: the Open Beans bean outlined over a slowly breathing glow, the clock and the
 // last shot. The group moves a little each minute so nothing stays on the same pixels.
-// Mockup artboard 8.
 
 #include <stdio.h>
 

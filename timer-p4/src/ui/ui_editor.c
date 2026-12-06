@@ -1,5 +1,5 @@
 // Recipe editor: the current recipe's four values with − and + in the steps of its Open
-// Beans template, changed values marked with what they were. Mockup artboard 7.
+// Beans template, changed values marked with what they were.
 
 #include <math.h>
 #include <stdio.h>
