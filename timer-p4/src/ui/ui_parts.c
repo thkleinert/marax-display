@@ -4,7 +4,7 @@
 
 #include "ui_theme.h"
 
-#define SCALE_MIN 85 // °C at the left end of the scale
+#define SCALE_MIN 90 // °C at the left end of the scale
 #define SCALE_MAX 100
 
 lv_obj_t *ui_screen_create(void) {

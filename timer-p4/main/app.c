@@ -213,6 +213,41 @@ static void beans_changed(void) {
   display_unlock();
 }
 
+// the BOOT button cycles the brightness; the screensaver dims relative to it
+static const int BRIGHTNESS[] = {100, 60, 30};
+#define BRIGHTNESS_LEVELS (int)(sizeof(BRIGHTNESS) / sizeof(BRIGHTNESS[0]))
+static int brightness; // index into BRIGHTNESS
+
+static void load_brightness(void) {
+  nvs_handle_t nvs;
+  if (nvs_open("app", NVS_READONLY, &nvs) != ESP_OK) return;
+  int32_t value;
+  if (nvs_get_i32(nvs, "bright", &value) == ESP_OK && value >= 0 && value < BRIGHTNESS_LEVELS) brightness = value;
+  nvs_close(nvs);
+}
+
+static void store_brightness(void) {
+  nvs_handle_t nvs;
+  if (nvs_open("app", NVS_READWRITE, &nvs) != ESP_OK) return;
+  nvs_set_i32(nvs, "bright", brightness);
+  nvs_commit(nvs);
+  nvs_close(nvs);
+}
+
+/** A press wakes a dimmed or dark display; on a lit one it steps to the next brightness. */
+static void check_button(timer_screen_t screen) {
+  static uint32_t seen;
+  uint32_t presses = board_button_presses();
+  if (presses == seen) return;
+  seen = presses;
+  if (screen == TIMER_READY || screen == TIMER_WARMUP || screen == TIMER_OUT_OF_RANGE ||
+      screen == TIMER_BREWING || screen == TIMER_SHOT_DONE) {
+    brightness = (brightness + 1) % BRIGHTNESS_LEVELS;
+    store_brightness();
+  }
+  lv_display_trigger_activity(NULL); // counts like a tap
+}
+
 static void set_backlight(int percent) {
   static int now = -1;
   if (percent != now) board_backlight(percent);
@@ -231,12 +266,15 @@ static bool update_clock(void) {
 
 // every 100 ms: the machine's state decides the screen, see timer_logic.h
 static void update(lv_timer_t *timer) {
+  static timer_screen_t screen = TIMER_READY;
+  check_button(screen);
   uint32_t inactive = lv_display_get_inactive_time(NULL);
-  timer_screen_t screen = timer_update(&model, inactive);
+  screen = timer_update(&model, inactive);
   bool changed = update_clock();
   changed |= model.wifi != net_connected();
   model.wifi = net_connected();
-  set_backlight(screen == TIMER_OFF ? 0 : screen == TIMER_SCREENSAVER ? 30 : 80);
+  int lit = BRIGHTNESS[brightness];
+  set_backlight(screen == TIMER_OFF ? 0 : screen == TIMER_SCREENSAVER ? (lit * 3 + 4) / 8 : lit);
 
   if (showing != ON_AUTO) {
     if (screen != TIMER_BREWING && inactive < PICKER_IDLE_MS) return;
@@ -265,6 +303,7 @@ void app_start(void) {
   beans.synced_us = -1;
 
   load_pick();
+  load_brightness();
   apply_pick();
   ui_set_nav_cb(on_nav);
   ui_set_bean_cb(on_bean);

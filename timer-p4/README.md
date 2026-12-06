@@ -84,6 +84,12 @@ onto it (`DISPLAY_ROTATION`, 90 or 270).
 | C6 over SDIO: CLK, CMD, D0–D3 / C6 reset | 18, 19, 14–17 / 54 |
 | Machine serial, reed switch | header JP1, see below |
 
+Of the three buttons on the side, only the right one of the pair reaches the P4 (BOOT,
+GPIO35): a press steps the brightness through 100, 60 and 30 %, or wakes a dimmed or dark
+display. The left one of the pair resets the board; the one on the camera side is the
+battery charger's power key. The camera is an OV02C10 (id 0x5602 at I2C 0x36), which
+Espressif's camera driver doesn't support yet.
+
 ### Wiring the Machine
 
 The 2×13 header JP1 on the back: pin 1 is at the end above the two USB-C ports, the odd

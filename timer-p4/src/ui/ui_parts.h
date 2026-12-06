@@ -23,7 +23,7 @@ void ui_topbar_set_status(ui_topbar_t *bar, const ui_model_t *m);
 /** Info text on the right, wifi: show the WiFi icon. */
 void ui_topbar_set_info(ui_topbar_t *bar, const char *info, bool wifi, bool wifi_on);
 
-/** The coffee temperature on a scale from 85 to 100 °C with the brew range. */
+/** The coffee temperature on a scale from 90 to 100 °C with the brew range. */
 typedef struct {
   lv_obj_t *track, *window, *marker, *window_label;
 } ui_scale_t;

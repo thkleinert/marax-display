@@ -24,5 +24,8 @@ esp_err_t board_init(board_t *board);
 /** Backlight brightness, 0 (off) to 100. */
 void board_backlight(uint8_t percent);
 
+/** How often the BOOT button (the right one of the pair) was pressed since the start. */
+uint32_t board_button_presses(void);
+
 /** The BOOT button and what answers on the I2C bus (the camera's id among it), for /diag. */
 void board_describe(char *text, size_t size);

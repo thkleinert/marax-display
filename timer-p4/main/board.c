@@ -188,6 +188,10 @@ static void poll_button(void *arg) {
   boot_down = down;
 }
 
+uint32_t board_button_presses(void) {
+  return boot_presses;
+}
+
 static void init_button(void) {
   gpio_config_t config = {
       .pin_bit_mask = 1ULL << PIN_BOOT_BUTTON,
