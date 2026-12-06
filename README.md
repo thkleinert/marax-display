@@ -1,4 +1,4 @@
-# maraXcode
+# MaraX Display
 
 A shot timer and status display for the Lelit Mara X, on a 4.3" 800×480 ESP32-P4 touch
 display. It reads the machine's serial line for the coffee and steam temperatures, tells
@@ -15,7 +15,7 @@ updates. No cloud, no app.
 </p>
 
 The first version ran on an ESP8266 with a 128×64 OLED; it lives on at the git tag
-[`esp8266-oled`](https://github.com/thkleinert/maraXcode/tree/esp8266-oled).
+[`esp8266-oled`](https://github.com/thkleinert/marax-display/tree/esp8266-oled).
 
 ## Contents
 
@@ -23,6 +23,9 @@ The first version ran on an ESP8266 with a 128×64 OLED; it lives on at the git 
 - [How It Works](#how-it-works)
 - [Hardware](#hardware)
 - [Wiring](#wiring)
+  - [Connecting to the Machine](#connecting-to-the-machine)
+  - [The Reed Switch](#the-reed-switch)
+  - [Building the Divider into the Cable](#building-the-divider-into-the-cable)
 - [Setup](#setup)
 - [Open Beans (Optional)](#open-beans-optional)
 - [Web Page and API](#web-page-and-api)
@@ -141,13 +144,30 @@ and the brightness are kept in flash and survive power cuts and updates.
 
 ## Hardware
 
-- **Guition JC4880P443C** (`_I_W_Y`): ESP32-P4 with 16 MB flash and 32 MB PSRAM, a 4.3"
-  480×800 IPS panel (ST7701S, MIPI-DSI) with GT911 touch, an ESP32-C6 for WiFi, and an
-  OV02C10 camera (only used for scanning bags into Open Beans, off without it). The firmware shows its screens landscape.
-- A **reed switch** next to the Mara X's pump, closed while the pump runs.
-- A connection to the machine's **serial interface** (TX, RX, GND).
-- A **1 kΩ and a 2 kΩ resistor** for the divider on the machine's TX line.
-- A 5 V supply for the display through its USB-C port.
+Prices are rough, in euros, from the usual online shops; small parts often come only in
+packs.
+
+| Qty | Part | For | Notes | ≈ € |
+|---|---|---|---|---|
+| 1 | **Guition JC4880P443C**, the `_I_W_Y` variant | the display | ESP32-P4 with 16 MB flash and 32 MB PSRAM, a 4.3" 480×800 IPS panel (ST7701S, MIPI-DSI) with GT911 touch, an ESP32-C6 for WiFi, and an OV02C10 camera (only used for scanning bags into Open Beans, off without it). The firmware shows its screens landscape. | 40 |
+| 1 | USB-C power supply, 5 V, at least 2 A, and a USB-C cable | power | into the display's USB-C port | 10 |
+| 1 | Reed switch, **normally open** | pump detection | glued to the pump's housing. The firmware expects normally open: GPIO50 has the internal pull-up, and a closed switch (low) means the pump runs. A normally-closed one would read as a pump that never stops. | 1 |
+| 1 + 1 | 1 kΩ and 2 kΩ resistor, ¼ W | the divider on the machine's TX line | | 1 |
+| ~10 | Dupont jumper wires, female–female | machine and reed switch to the display | | 3 |
+| 1 | Male pin header strip, 2.54 mm | joining two female ends, or building the [divider into the cable](#building-the-divider-into-the-cable) | single pins snap off the strip | 1 |
+| 1 set | Heat shrink tubing, 2:1: 4.8 mm and 12.7 mm | 4.8 mm over each joint, 12.7 mm as an outer tube over the whole joint | | 5 |
+
+Optional, for mounting and tidying up:
+
+| Qty | Part | For | Notes | ≈ € |
+|---|---|---|---|---|
+| 4 | M2 standoffs, male–female, 10–15 mm | spacing the display off the wall | The display's mounting holes take M2 screws. The standoff's male stud must not be longer than the original screws' thread. | 3 |
+| 4 + 4 | M2 × 5 mm screws and M2 washers | fixing the hanger plates to the standoffs | | 2 |
+| 2 | Keyhole hanger plates | hanging it on two nails | | 2 |
+| 2 | Small rubber bumpers | the two lower standoffs, so they don't mark the wall | | 2 |
+| 1 m | Self-closing braided cable sleeve, 8–10 mm | bundling the wires | | 4 |
+
+Tools: a soldering iron, solder and a multimeter.
 
 More about the board (pins, buttons, camera): [`timer-p4/README.md`](timer-p4/README.md#the-board).
 
@@ -179,6 +199,67 @@ machine TX ──[ 1 kΩ ]──┬──► JP1 pin 7 (GPIO52)
 The pins of the outer row next to these (8, 10, 12: GPIO33, 31, 30) work the same way;
 the firmware listens on both rows. `http://marax-display.local/diag` shows what arrives
 on each: lines read and damaged, the serial polarity, and the reed switch.
+
+### Connecting to the Machine
+
+The Mara X's serial port is a 6-pin connector on the Gicar control unit, on the underside
+of the machine (labelled CN10 in community reports); you reach it by taking off the
+bottom plate. It runs at 9600 baud. Only GND and the machine's TX are needed to read the
+temperatures; the display uses the machine's RX only to send XON when the line goes
+quiet.
+
+**The pinout isn't settled.** The sources disagree, and the Mara X V1 and V2 may differ:
+
+- [alexrus/marax_timer](https://github.com/alexrus/marax_timer): pin 3 is the machine's
+  RX, pin 4 its TX; swap them if it doesn't work.
+- A [Home-Barista report](https://www.home-barista.com/repairs/lelit-mara-x-esp32-monitor-mod-tx-signal-too-weak-0-0-5v-instead-0-5v-t103616.html)
+  measured pin 3 as TX and pin 4 as GND.
+- A [Home Assistant thread](https://community.home-assistant.io/t/home-assistant-integration-for-lelit-marax-with-esphome/530847)
+  says the older pinouts don't match the V2 unit.
+- [Jerey/mara-x-meter](https://github.com/Jerey/mara-x-meter) has a photo of the
+  connector.
+
+So measure before connecting anything:
+
+1. Unplug the machine from the mains before you open it.
+2. With it unplugged, find GND with the multimeter's continuity test: the pin that beeps
+   against the chassis or another known ground.
+3. Close it up, plug it in and switch it on, and measure each remaining pin against GND
+   (DC volts): TX is the one whose voltage keeps fluctuating, as the machine sends a line
+   about once a second.
+4. Unplug it again before connecting the wires.
+
+The Mara X is a mains appliance with a boiler: opening it and connecting anything to it
+is at your own risk.
+
+### The Reed Switch
+
+Glue the reed switch onto the housing of the vibration pump, so the pump's magnetic field
+closes it while it runs. One end goes to JP1 pin 11 (GPIO50), the other to GND. Check on
+`http://marax-display.local/diag` that it closes with the pump and opens again after;
+move it along the housing if it doesn't.
+
+### Building the Divider into the Cable
+
+Instead of a board, the divider can sit inline at the joint between the wires from the
+machine and the wires to the display, built from single header pins whose long side
+plugs into a female Dupont end:
+
+```
+ from the machine                                    to the display (JP1)
+
+ TX  ──────────[ pin A ]──[ 1 kΩ ]──┬──[ pin B ]────────── pin 7 (GPIO52)
+                                    │
+                                 [ 2 kΩ ]
+                                    │
+ GND ──────────[ pin  ]═════════════╧═══[ pin  ]────────── pin 5 (GND)
+              two pins bridged: machine GND and the display cable's GND
+```
+
+Pin A goes into the machine's TX wire, pin B into the wire to JP1 pin 7. Solder the 1 kΩ
+between the short sides of A and B, and the 2 kΩ from B to the GND joint: two pins
+soldered together, one for the machine's GND, one for the display cable's GND. Put
+4.8 mm heat shrink over each joint and a 12.7 mm tube over the whole thing.
 
 ## Setup
 
@@ -287,8 +368,8 @@ curl -H "X-OTA-Password: <OTA_PASSWORD>" -o still.jpg http://marax-display.local
 ```
 
 Everything is plain HTTP on your local network. The settings, updates and camera stills
-need the OTA password (it travels unencrypted, like everything else here); a wrong or
-missing one gets `401`. The page, `/api/status`, `/api/history` and `/diag` need none.
+need the OTA password (it travels unencrypted, like everything else here). A wrong or
+missing one gets `403` from the settings forms and `401` from `/ota` and `/camera.jpg`. The page, `/api/status`, `/api/history` and `/diag` need none.
 `/diag` shows the firmware version and uptime, what arrives on the serial line and the
 reed switch, the button and I2C bus, how the last Open Beans sync, camera still and scan
 went, and free memory; it shows no passwords, tokens, WiFi details or the Open Beans
@@ -346,7 +427,7 @@ licenses/        the third-party license texts (see Credits and Licenses)
 
 ## Credits and Licenses
 
-maraXcode is released under the [MIT License](LICENSE).
+MaraX Display is released under the [MIT License](LICENSE).
 
 It includes or builds on:
 
@@ -361,13 +442,14 @@ It includes or builds on:
   The Inter Project Authors), both SIL Open Font License 1.1
   ([`licenses/OFL-SpaceGrotesk.txt`](licenses/OFL-SpaceGrotesk.txt),
   [`licenses/OFL-Inter.txt`](licenses/OFL-Inter.txt)), and [Lucide](https://lucide.dev)
-  icons, ISC License, some of them derived from Feather, MIT License
+  icons (Copyright (c) 2026 Lucide Icons and Contributors), ISC License, some of them
+  derived from Feather (Copyright (c) 2013-present Cole Bemis), MIT License
   ([`licenses/Lucide-ISC-and-Feather-MIT.txt`](licenses/Lucide-ISC-and-Feather-MIT.txt));
   converted to LVGL bitmaps in `timer-p4/src/ui/fonts/` by
   [`tools/make-fonts.sh`](tools/make-fonts.sh)
-- The OV02C10 camera's register table in `timer-p4/main/camera.c`, from Espressif's
-  `esp_cam_sensor` driver (Copyright 2024 Espressif Systems (Shanghai) CO LTD), Apache
-  License 2.0 ([`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt))
+- The OV02C10 camera's register table in `timer-p4/main/camera.c`, from an unreleased
+  version of Espressif's `esp_cam_sensor` driver (Copyright 2024 Espressif Systems
+  (Shanghai) CO LTD), Apache License 2.0 ([`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt))
 - The panel's init sequence in `timer-p4/main/board.c`, from ESPHome's
   [`JC4880P443` model](https://github.com/esphome/esphome/blob/dev/esphome/components/mipi_dsi/models/guition.py),
   MIT License (ESPHome's Python code)
