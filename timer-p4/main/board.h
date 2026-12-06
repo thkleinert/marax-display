@@ -2,6 +2,7 @@
 // board.c; the board's sources are listed in README.md.
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "esp_err.h"
@@ -22,3 +23,6 @@ esp_err_t board_init(board_t *board);
 
 /** Backlight brightness, 0 (off) to 100. */
 void board_backlight(uint8_t percent);
+
+/** The BOOT button and what answers on the I2C bus (the camera's id among it), for /diag. */
+void board_describe(char *text, size_t size);

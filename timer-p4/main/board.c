@@ -1,6 +1,9 @@
+#include <stdio.h>
 #include "board.h"
 
 #include "driver/i2c_master.h"
+#include "driver/gpio.h"
+#include "esp_timer.h"
 #include "driver/ledc.h"
 #include "esp_check.h"
 #include "esp_lcd_mipi_dsi.h"
@@ -144,8 +147,9 @@ static esp_err_t init_panel(esp_lcd_panel_handle_t *panel) {
   return esp_lcd_panel_disp_on_off(*panel, true);
 }
 
+static i2c_master_bus_handle_t i2c; // the board's only I2C bus: touch, audio codec, camera
+
 static esp_err_t init_touch(esp_lcd_touch_handle_t *touch) {
-  i2c_master_bus_handle_t i2c;
   i2c_master_bus_config_t i2c_config = {
       .i2c_port = 0,
       .sda_io_num = PIN_I2C_SDA,
@@ -172,7 +176,72 @@ static esp_err_t init_touch(esp_lcd_touch_handle_t *touch) {
   return esp_lcd_touch_new_i2c_gt911(io, &config, touch);
 }
 
+// SW1 (BOOT, GPIO35): only a strap while powering on, an ordinary button after that.
+// SW2 is the chip's reset and SW3 the battery charger's power key, neither reaches a GPIO.
+#define PIN_BOOT_BUTTON 35
+static volatile uint32_t boot_presses;
+static volatile bool boot_down;
+
+static void poll_button(void *arg) {
+  bool down = gpio_get_level(PIN_BOOT_BUTTON) == 0;
+  if (down && !boot_down) boot_presses = boot_presses + 1;
+  boot_down = down;
+}
+
+static void init_button(void) {
+  gpio_config_t config = {
+      .pin_bit_mask = 1ULL << PIN_BOOT_BUTTON,
+      .mode = GPIO_MODE_INPUT,
+      .pull_up_en = GPIO_PULLUP_ENABLE,
+  };
+  gpio_config(&config);
+  const esp_timer_create_args_t args = {.callback = poll_button, .name = "button"};
+  esp_timer_handle_t timer;
+  if (esp_timer_create(&args, &timer) == ESP_OK) esp_timer_start_periodic(timer, 20 * 1000);
+}
+
+void board_describe(char *text, size_t size) {
+  size_t used = 0;
+#define ADD(...) used += snprintf(text + used, used < size ? size - used : 0, __VA_ARGS__)
+  ADD("\nBOOT button (GPIO35): %s, pressed %lu times\n", boot_down ? "DOWN" : "up", (unsigned long)boot_presses);
+  if (!i2c) {
+    ADD("I2C bus: not running\n");
+    return;
+  }
+  ADD("I2C bus (GPIO7/8), answering:");
+  bool camera = false;
+  for (uint16_t a = 0x08; a < 0x78; a++) {
+    if (i2c_master_probe(i2c, a, 20) == ESP_OK) {
+      ADD(" 0x%02X", a);
+      camera |= a == 0x36;
+    }
+  }
+  ADD("  (0x18 audio codec, 0x5D/0x14 touch, 0x36 camera)\n");
+  if (!camera) {
+    ADD("camera: nothing at 0x36\n");
+    return;
+  }
+  // the OV02C10's chip id is 0x5602 in registers 0x300A-0x300B (16-bit register addresses)
+  i2c_device_config_t dev = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = 0x36, .scl_speed_hz = 100000};
+  i2c_master_dev_handle_t cam;
+  if (i2c_master_bus_add_device(i2c, &dev, &cam) != ESP_OK) {
+    ADD("camera: answers at 0x36, couldn't add it\n");
+    return;
+  }
+  uint8_t reg[2] = {0x30, 0x0A}, id[3] = {0};
+  esp_err_t err = i2c_master_transmit_receive(cam, reg, 2, id, 3, 50);
+  i2c_master_bus_rm_device(cam);
+  if (err != ESP_OK) {
+    ADD("camera: answers at 0x36, reading its id failed: %s\n", esp_err_to_name(err));
+  } else {
+    ADD("camera: id 0x%02X%02X (0x300A-0x300B), next 0x%02X%s\n", id[0], id[1], id[2],
+        id[0] == 0x56 && id[1] == 0x02 ? " = OV02C10" : "");
+  }
+#undef ADD
+}
+
 esp_err_t board_init(board_t *board) {
+  init_button();
   ESP_RETURN_ON_ERROR(init_backlight(), TAG, "backlight");
   ESP_RETURN_ON_ERROR(init_panel(&board->panel), TAG, "panel");
   esp_err_t err = init_touch(&board->touch);
