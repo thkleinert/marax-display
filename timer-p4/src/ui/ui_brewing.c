@@ -16,6 +16,7 @@ static struct {
   lv_obj_t *screen;
   ui_topbar_t bar;
   lv_obj_t *seconds, *tenths;
+  int32_t seconds_width;
   lv_obj_t *recipe_card, *brand, *name, *amounts, *details, *no_bean;
   lv_obj_t *track, *zone, *fill;
   lv_obj_t *label_start, *label_min, *label_recipe, *label_max, *label_end;
@@ -36,6 +37,13 @@ void ui_brewing_create(void) {
   ui_flex(time, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, 6);
   b.seconds = ui_label(time, &font_sg_digits_220, UI_COLOR_TEXT, "");
   lv_obj_set_style_text_letter_space(b.seconds, -8, 0);
+  // room for two digits, right-aligned, so the time doesn't jump from 9 to 10 s (the
+  // digits are proportional, so a leading space wouldn't be as wide as a digit)
+  lv_point_t two;
+  lv_text_get_size(&two, "00", &font_sg_digits_220, -8, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  b.seconds_width = two.x;
+  lv_obj_set_width(b.seconds, b.seconds_width);
+  lv_obj_set_style_text_align(b.seconds, LV_TEXT_ALIGN_RIGHT, 0);
   b.tenths = ui_label(time, &font_sg_digits_80, UI_COLOR_MUTED, "");
   lv_obj_set_style_margin_bottom(b.tenths, 6, 0);
   lv_obj_t *unit = ui_label(time, &font_sg_medium_40, UI_COLOR_MUTED, "s");
@@ -106,7 +114,9 @@ void ui_show_brewing(const ui_model_t *m) {
   }
   ui_topbar_set_info(&b.bar, info, false, m->wifi);
 
-  lv_label_set_text_fmt(b.seconds, "%lu", (unsigned long)(m->brew_ms / 1000));
+  unsigned long seconds = (unsigned long)(m->brew_ms / 1000);
+  lv_obj_set_width(b.seconds, seconds < 100 ? b.seconds_width : LV_SIZE_CONTENT); // a long flush gets a third digit
+  lv_label_set_text_fmt(b.seconds, "%lu", seconds);
   lv_label_set_text_fmt(b.tenths, ".%lu", (unsigned long)(m->brew_ms / 100 % 10));
 
   const ui_recipe_t *rec = ui_current_recipe(m);

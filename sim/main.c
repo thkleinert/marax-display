@@ -386,6 +386,10 @@ int main(int argc, char **argv) {
   ui_show_brewing(&m);
   render();
   failed |= write_png(out, "brewing");
+  m.brew_ms = 9300; // one digit: the time stays where two digits put it
+  ui_show_brewing(&m);
+  render();
+  failed |= write_png(out, "brewing-early");
   m.has_bean = false;
   m.brew_ms = 37200;
   ui_show_brewing(&m);
