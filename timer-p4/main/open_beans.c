@@ -179,26 +179,29 @@ static void attach_photos(open_beans_list_t *l) {
 
 /** A PNG as an RGB565 image for LVGL, in PSRAM. */
 static const lv_image_dsc_t *decode_png(const char *png, size_t length) {
-  unsigned char *rgb = NULL;
+  // LVGL's lodepng hands back an lv_draw_buf_t, not bare pixels; its data holds packed RGB here
+  unsigned char *out = NULL;
   unsigned w, h;
-  unsigned err = lodepng_decode24(&rgb, &w, &h, (const unsigned char *)png, length);
+  unsigned err = lodepng_decode24(&out, &w, &h, (const unsigned char *)png, length);
   if (err) {
     ESP_LOGW(TAG, "photo not decodable: %s", lodepng_error_text(err));
     return NULL;
   }
+  lv_draw_buf_t *decoded = (lv_draw_buf_t *)out;
   uint16_t *pixels = heap_caps_malloc((size_t)w * h * 2, MALLOC_CAP_SPIRAM);
   lv_image_dsc_t *dsc = heap_caps_calloc(1, sizeof(*dsc), MALLOC_CAP_SPIRAM);
   if (!pixels || !dsc) {
     heap_caps_free(pixels);
     heap_caps_free(dsc);
-    lv_free(rgb);
+    lv_draw_buf_destroy(decoded);
     return NULL;
   }
+  const unsigned char *rgb = decoded->data;
   for (size_t i = 0; i < (size_t)w * h; i++) {
     const unsigned char *p = &rgb[i * 3];
     pixels[i] = (uint16_t)(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3));
   }
-  lv_free(rgb); // lodepng allocates with lv_malloc
+  lv_draw_buf_destroy(decoded);
   dsc->header.magic = LV_IMAGE_HEADER_MAGIC;
   dsc->header.cf = LV_COLOR_FORMAT_RGB565;
   dsc->header.w = w;

@@ -43,6 +43,12 @@ static int latest_row = -1;
 static uint32_t readings; // valid lines so far
 static bool inverted;           // the V2 sends inverted, the V1 (with the ESP8266 timer) doesn't
 static unsigned long flips;
+static volatile unsigned long edges[ROWS]; // level changes on the machine TX pins, for the status page
+
+static void IRAM_ATTR count_edge(void *arg) {
+  int r = (int)(intptr_t)arg;
+  edges[r] = edges[r] + 1;
+}
 
 static void set_polarity(bool invert) {
   for (int r = 0; r < ROWS; r++) {
@@ -171,6 +177,12 @@ void machine_start(void) {
     gpio_config(&reed);
   }
   set_polarity(inverted);
+  gpio_install_isr_service(0); // may already run for the touch panel
+  for (int r = 0; r < ROWS; r++) {
+    gpio_set_intr_type((gpio_num_t)FROM_MACHINE[r], GPIO_INTR_ANYEDGE);
+    gpio_isr_handler_add((gpio_num_t)FROM_MACHINE[r], count_edge, (void *)(intptr_t)r);
+    gpio_intr_enable((gpio_num_t)FROM_MACHINE[r]);
+  }
   xTaskCreate(machine_task, "machine", 4096, NULL, 5, NULL);
   ESP_LOGI(TAG, "listening on JP1 columns 4-6, both rows");
 }
@@ -224,8 +236,9 @@ void machine_describe(char *text, size_t size) {
         data.heating ? "on" : "off", data.mode);
   }
   for (int r = 0; r < ROWS; r++) {
-    ADD("  %s (GPIO%d): %lu bytes, %lu valid lines, %lu damaged, last \"%s\"\n", ROW_NAMES[r], FROM_MACHINE[r],
-        copy[r].bytes, copy[r].valid, copy[r].invalid, copy[r].last_line);
+    ADD("  %s (GPIO%d): %lu bytes, %lu valid lines, %lu damaged, last \"%s\"; pin %s now, %lu level changes\n",
+        ROW_NAMES[r], FROM_MACHINE[r], copy[r].bytes, copy[r].valid, copy[r].invalid, copy[r].last_line,
+        gpio_get_level((gpio_num_t)FROM_MACHINE[r]) ? "high" : "low", edges[r]);
   }
   ADD("\nReed switch (JP1 column 6)\n");
   for (int r = 0; r < ROWS; r++) {
