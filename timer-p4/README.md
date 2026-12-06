@@ -87,8 +87,12 @@ onto it (`DISPLAY_ROTATION`, 90 or 270).
 Of the three buttons on the side, only the right one of the pair reaches the P4 (BOOT,
 GPIO35): a press steps the brightness through 100, 60 and 30 %, or wakes a dimmed or dark
 display. The left one of the pair resets the board; the one on the camera side is the
-battery charger's power key. The camera is an OV02C10 (id 0x5602 at I2C 0x36), which
-Espressif's camera driver doesn't support yet.
+battery charger's power key. The camera is an OV02C10 (id 0x5602 at I2C 0x36) on MIPI-CSI, 2 lanes RAW10,
+running on its own 24 MHz oscillator. Espressif's camera driver doesn't support it, so
+`main/camera.c` sets it up itself with the vendor's register table: `GET /camera.jpg`
+powers it up, exposes in software, takes one 1920×1080 still through the ISP and the
+JPEG encoder and stops it again; `/diag` shows the last capture. The picture comes out
+turned by 90°, like the panel.
 
 ### Wiring the Machine
 

@@ -149,6 +149,10 @@ static esp_err_t init_panel(esp_lcd_panel_handle_t *panel) {
 
 static i2c_master_bus_handle_t i2c; // the board's only I2C bus: touch, audio codec, camera
 
+i2c_master_bus_handle_t board_i2c(void) {
+  return i2c;
+}
+
 static esp_err_t init_touch(esp_lcd_touch_handle_t *touch) {
   i2c_master_bus_config_t i2c_config = {
       .i2c_port = 0,
