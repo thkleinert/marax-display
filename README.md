@@ -334,6 +334,7 @@ test/            unit tests, plain g++
 tools/           ota-p4.sh (updates over WiFi), bezel.py (README pictures),
                  make-fonts.sh and make-bean.py (generated UI assets)
 docs/            the pictures in this README
+licenses/        the third-party license texts (see Credits and Licenses)
 ```
 
 ## Credits and Licenses
@@ -348,14 +349,23 @@ It includes or builds on:
   panel, touch, WiFi through the C6, mDNS and cJSON (see
   [`timer-p4/main/idf_component.yml`](timer-p4/main/idf_component.yml)), Apache License 2.0
   (cJSON: MIT)
-- [Space Grotesk](https://github.com/floriankarsten/space-grotesk) by Florian Karsten and
-  [Inter](https://github.com/rsms/inter) by Rasmus Andersson, both SIL Open Font License
-  1.1, and [Lucide](https://lucide.dev) icons, ISC License; converted to LVGL bitmaps in
-  `timer-p4/src/ui/fonts/` by [`tools/make-fonts.sh`](tools/make-fonts.sh)
-- The OV02C10 camera's register table in `timer-p4/main/camera.c`, from the vendor's
-  `esp_cam_sensor` driver, Apache License 2.0
+- [Space Grotesk](https://github.com/floriankarsten/space-grotesk) (Copyright 2020 The Space
+  Grotesk Project Authors) and [Inter](https://github.com/rsms/inter) (Copyright (c) 2016
+  The Inter Project Authors), both SIL Open Font License 1.1
+  ([`licenses/OFL-SpaceGrotesk.txt`](licenses/OFL-SpaceGrotesk.txt),
+  [`licenses/OFL-Inter.txt`](licenses/OFL-Inter.txt)), and [Lucide](https://lucide.dev)
+  icons, ISC License, some of them derived from Feather, MIT License
+  ([`licenses/Lucide-ISC-and-Feather-MIT.txt`](licenses/Lucide-ISC-and-Feather-MIT.txt));
+  converted to LVGL bitmaps in `timer-p4/src/ui/fonts/` by
+  [`tools/make-fonts.sh`](tools/make-fonts.sh)
+- The OV02C10 camera's register table in `timer-p4/main/camera.c`, from Espressif's
+  `esp_cam_sensor` driver (Copyright 2024 Espressif Systems (Shanghai) CO LTD), Apache
+  License 2.0 ([`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt))
 - The panel's init sequence in `timer-p4/main/board.c`, from ESPHome's
-  [`JC4880P443` model](https://github.com/esphome/esphome/blob/dev/esphome/components/mipi_dsi/models/guition.py)
+  [`JC4880P443` model](https://github.com/esphome/esphome/blob/dev/esphome/components/mipi_dsi/models/guition.py),
+  MIT License (ESPHome's Python code)
+
+The full texts of these licenses are in [`licenses/`](licenses/).
 
 The ESP8266 version this grew from started from
 [alexrus/marax_timer](https://github.com/alexrus/marax_timer) (MIT License, Copyright (c)

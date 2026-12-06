@@ -50,11 +50,15 @@ static const char *TAG = "camera";
 #define AE_TARGET 105    // mean luma (0-255) to aim for
 #define AE_ROUNDS 12
 
-// The OV02C10's 2-lane RAW10 1920x1080 mode for a 24 MHz input clock, from the vendor's
-// esp_cam_sensor driver (Apache-2.0, as published in github.com/verlab/presenca_carteirinha_ufmg
-// include/camera/ov02c10_init_regs.h and github.com/sullb/esphome-p4-csi-camera).
-// Bayer order GBRG with these window offsets. The software reset before it and stream on
-// after it are written separately.
+// The OV02C10's 2-lane RAW10 1920x1080 mode for a 24 MHz input clock, taken from Espressif's
+// esp_cam_sensor driver (ov02c10_settings.h, as published in
+// github.com/verlab/presenca_carteirinha_ufmg include/camera/ov02c10_init_regs.h and
+// github.com/sullb/esphome-p4-csi-camera). Bayer order GBRG with these window offsets. The
+// software reset before it and stream on after it are written separately. The table is
+// under the Apache License 2.0, see licenses/Apache-2.0.txt at the top of the repository.
+//
+// SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
 typedef struct {
   uint16_t reg;
   uint8_t val;
