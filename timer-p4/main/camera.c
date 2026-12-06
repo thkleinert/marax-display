@@ -440,9 +440,10 @@ static void upright(const uint16_t *in, uint16_t *out) {
 /**
  * The frame turned upright like upright(), shrunk to PREVIEW_W x PREVIEW_H with each
  * pixel the mean of a 2x2 block, and its statistics. Walks the frame along its rows, so
- * it reads only the rows it needs, about half the frame.
+ * it reads only the rows it needs, about half the frame. mirror: flipped left to right, as
+ * the live preview shows it, so moving the bag feels like holding it up to a mirror.
  */
-static stats_t shrink(const uint16_t *in, uint16_t *out) {
+static stats_t shrink(const uint16_t *in, uint16_t *out, bool mirror) {
   static uint16_t columns[PREVIEW_H]; // the frame's column for each row of the result
   if (!columns[0]) {
     for (int y = 0; y < PREVIEW_H; y++) columns[y] = CAM_WIDTH - 1 - y * CAM_WIDTH / PREVIEW_H;
@@ -454,7 +455,7 @@ static stats_t shrink(const uint16_t *in, uint16_t *out) {
     int c = x * CAM_HEIGHT / PREVIEW_W;
     const uint16_t *row0 = in + (size_t)(CAM_HEIGHT - 1 - c) * CAM_WIDTH;
     const uint16_t *row1 = row0 - CAM_WIDTH;
-    uint16_t *col = out + x;
+    uint16_t *col = out + (mirror ? PREVIEW_W - 1 - x : x);
     for (int y = 0; y < PREVIEW_H; y++) {
       int u = columns[y];
       uint16_t a = row0[u], b = row0[u - 1], d = row1[u], e = row1[u - 1];
@@ -621,7 +622,7 @@ static void run_preview(uint32_t id) {
       break;
     }
     lv_image_dsc_t *pic = &pictures[turn];
-    st = shrink((const uint16_t *)frame, (uint16_t *)pic->data);
+    st = shrink((const uint16_t *)frame, (uint16_t *)pic->data, true);
     if (++since_change >= 3) { // a new exposure shows two frames later
       bool settled;
       if ((err = auto_expose(&s, &st, 4, &settled)) != ESP_OK) {
@@ -651,7 +652,7 @@ static void run_preview(uint32_t id) {
     char info[96] = "";
     err = to_jpeg(frame, &jpeg, &jpeg_size, info, sizeof(info));
     if (err == ESP_OK) {
-      shrink((const uint16_t *)frame, (uint16_t *)pictures[2].data);
+      shrink((const uint16_t *)frame, (uint16_t *)pictures[2].data, false); // the photo as sent
     } else {
       snprintf(error, sizeof(error), "%s", info);
     }
