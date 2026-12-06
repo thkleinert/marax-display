@@ -1,5 +1,5 @@
 // Replays recorded and synthetic warm-ups through warmup::Tracker.
-// Build and run on a computer:  g++ -std=c++17 -I../timer warmup_test.cpp -o warmup_test && ./warmup_test
+// Build and run on a computer:  g++ -std=c++17 -I timer-p4/src test/warmup_test.cpp -o /tmp/warmup_test && /tmp/warmup_test
 #include <cstdio>
 #include <vector>
 #include "warmup.h"

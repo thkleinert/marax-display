@@ -1,200 +1,102 @@
-<div align="center">
+# MaraX Display
 
-# MaraX Timer
+A shot timer and status display for the Lelit Mara X, on a 4.3" 800×480 ESP32-P4 touch
+display. It reads the machine's serial line for the coffee and steam temperatures, tells
+you when the heat exchanger has settled in the brew range, counts down the warm-up after
+switching on, and times every shot from a reed switch on the pump. With
+[Open Beans](https://github.com/thkleinert/open-beans) it also shows the bean you're
+grinding with its recipes and bag photo, judges each shot against the recipe and suggests
+the next grind setting. Over WiFi it serves a small live web page and takes firmware
+updates. No cloud, no app.
 
-**Know when your Mara X is ready, and how long your shot ran.**
+<p align="center">
+  <img src="docs/display/ready-photo.png" width="440" alt="Ready: coffee 93 °C in the brew range, steam, last shot and shots today; on the right the picked bean with its photo and the Espresso Double recipe" />&nbsp;
+  <img src="docs/display/shot-slow.png" width="440" alt="Shot done: 33.1 s, 5.1 s slower than the 28 s recipe, with the last shots and a suggestion to grind one step coarser" />
+</p>
 
-A shot timer and status display for the Lelit Mara X, built from an ESP8266
-and a 128×64 OLED. It reads the machine's serial output to show the coffee
-and steam temperature, tells you when the heat exchanger has settled in the
-brew range, counts down the warm-up after switching on, and times every shot
-from a reed switch on the pump. Over WiFi it serves a small live dashboard
-and takes firmware updates. No cloud, no database, no app.
-
-[![ESP8266](https://img.shields.io/badge/ESP8266-NodeMCU%20%2F%20D1%20mini-e7352c?logo=espressif&logoColor=white)](https://github.com/esp8266/Arduino)
-[![Arduino](https://img.shields.io/badge/Arduino-C%2B%2B-00878f?logo=arduino&logoColor=white)](https://arduino.github.io/arduino-cli/)
-[![SSD1306](https://img.shields.io/badge/OLED-SSD1306%20128%C3%9764-555)](https://github.com/adafruit/Adafruit_SSD1306)
-[![OTA](https://img.shields.io/badge/updates-over%20WiFi-4a8fd1)](#4-later-updates-over-wifi)
-[![No cloud](https://img.shields.io/badge/cloud-none-3f9a5a)](#how-its-built)
-
-<br />
-
-<img src="docs/screens/ready.svg" width="270" alt="Idle screen: READY, coffee 93°, steam 124°, last shot 28 s, 5437 shots" />&nbsp;
-<img src="docs/screens/warmup.svg" width="270" alt="Warm-up screen: HEATING, coffee temperature 71° and a progress bar" />&nbsp;
-<img src="docs/screens/brew.svg" width="270" alt="Brew screen: 21 seconds with progress bar and target zone" />
-
-</div>
-
----
+The first version ran on an ESP8266 with a 128×64 OLED; it lives on at the git tag
+[`esp8266-oled`](https://github.com/thkleinert/marax-display/tree/esp8266-oled).
 
 ## Contents
 
-- [Feature Tour](#feature-tour)
-- [How It's Built](#how-its-built)
+- [The Screens](#the-screens)
+- [How It Works](#how-it-works)
 - [Hardware](#hardware)
-- [Setup Guide](#setup-guide)
-  - [1. Install the Toolchain](#1-install-the-toolchain)
-  - [2. Add Your Credentials](#2-add-your-credentials)
-  - [3. First Flash over USB](#3-first-flash-over-usb)
-  - [4. Later Updates over WiFi](#4-later-updates-over-wifi)
-- [Configuration](#configuration)
-- [Web API](#web-api)
-- [Project Structure](#project-structure)
-- [Credits](#credits)
+- [Wiring](#wiring)
+  - [Connecting to the Machine](#connecting-to-the-machine)
+  - [The Reed Switch](#the-reed-switch)
+  - [Building the Divider into the Cable](#building-the-divider-into-the-cable)
+- [Setup](#setup)
+- [Open Beans (Optional)](#open-beans-optional)
+- [Web Page and API](#web-page-and-api)
+- [Simulator and Tests](#simulator-and-tests)
+- [Project Layout](#project-layout)
+- [Credits and Licenses](#credits-and-licenses)
 
----
+## The Screens
 
-## Feature Tour
-
-### ☕ Ready at a Glance
-
-<img align="right" src="docs/screens/ready.svg" width="300" alt="Idle screen" />
-
-The status line says **READY**, **HEATING** or **COOLING**, with the
-lifetime shot count on the right. Below it: the heat exchanger ("coffee")
-temperature in large digits, the steam boiler temperature under it, and the
-duration of the last shot.
-
-READY means more than "in range": the temperature has to be in the brew
-range (93–94 °C by default, adjustable on the web page) **and** must have
-stopped rising over the last minute, so a heat
-exchanger that is still climbing doesn't count.
-
-The circle at the start of the status line is the heating element: filled
-while it heats, hollow while it rests.
-
-<br clear="right" />
-
-### 🌡️ Out of the Window, Nothing Else Matters
-
-<img align="left" src="docs/screens/settling.svg" width="300" alt="SETTLING with coffee temperature 98°" />
-
-When the coffee temperature leaves the brew range, typically right
-after a shot or after steaming, the screen shows only what matters now:
-**SETTLING** (above the window) or **HEATING** (below it) and the
-temperature, large and centered. It switches back to the normal screen as
-soon as the temperature is in the window again.
-
-<br clear="left" />
-
-### 🔥 Warm-up Countdown That Learns
-
-<img align="left" src="docs/screens/warmup.svg" width="300" alt="Warm-up screen" />
-
-Switch the machine on and the display shows **HEATING**, the coffee
-temperature and a progress bar towards ready, in the same style as the shot
-timer. Once the expected time has passed but the heat exchanger is still
-settling, the full bar blinks. The web page shows the time left.
-
-After switching on, the heat exchanger overshoots before it settles. So
-the warm-up screen stays until the coffee temperature has overshot to at
-least 97 °C and then stayed for 2 minutes in the band from the bottom of the
-brew range to one degree above its top (93–95 °C by default). Passing through
-the brew range on the way up doesn't count. If it never overshoots, because
-the machine was still warm or the ESP restarted during a warm-up, 5 minutes
-in that band end it instead. Dips out of the band shorter than 10 s are
-ignored.
-
-There is nothing to configure: every cold start (coffee temperature below
-40 °C) is timed until it is ready and stored on the ESP, so the next
-countdown uses your machine's real warm-up time. Until the first one has
-been measured, it assumes 30 minutes. Measured times outside 15–45 minutes,
-which only a shot or a restart during the warm-up can produce, are ignored.
-
-<br clear="left" />
-
-### ⏱️ Shot Timer with a Target Zone
-
-<img align="right" src="docs/screens/brew.svg" width="300" alt="Brew screen" />
-
-As soon as the pump runs for half a second, the screen switches to a big
-seconds counter. The bar below fills over 40 seconds, and two markers frame
-the 25–35 s target zone. They are drawn inverted, so they stay visible on
-the filled bar.
-
-Pump runs of 20 seconds or more count as a shot: they update the last shot
-time and the shot counter. Shorter runs, like flushes and the boiler refill,
-don't. After a shot, the screen holds its final time for 5 seconds, blinking,
-before it moves on.
-
-<br clear="right" />
-
-### 📱 A Live Dashboard in the Browser
+**Ready** shows the coffee (heat exchanger) temperature against the brew range, steam,
+the last shot and today's shots, and next to it the bean you're grinding, with its bag
+photo and the recipe's dose, yield, grind and time. Tap a recipe to switch to it.
+**Shot done** judges the shot against the recipe's target time and, when it ran fast or
+slow, suggests a grind setting, saved back to Open Beans with one tap. It stays for a
+minute.
 
 <p align="center">
-  <img src="docs/screenshots/web-ready.png" width="260" alt="Web page with temperatures, last shot, shot count and an hour of temperature history" />&nbsp;
-  <img src="docs/screenshots/web-brew.png" width="260" alt="Web page during a shot, with a live timer and target zone" />&nbsp;
-  <img src="docs/screenshots/web-warmup.png" width="260" alt="Web page during warm-up with time left" />
+  <img src="docs/display/brewing.png" width="440" alt="Brewing: 21 s counting up, with the recipe's target zone on the bar" />&nbsp;
+  <img src="docs/display/warmup.png" width="440" alt="Warm-up: time left from the learned warm-up time and the temperature curve so far" />
 </p>
 
-Open **http://marax-timer.local** on any device in the same WiFi. The page
-is served by the ESP itself and updates every second: status, temperatures,
-steam target, coffee or steam priority, the warm-up progress, and a live
-shot timer while the pump runs. A chart shows the last hour of both
-temperatures with every shot marked, so you can see how the machine
-recovers between shots.
-
-It's a single self-contained page with light and dark mode and no external
-requests. It stops polling while the tab is in the background, so a
-forgotten tab doesn't keep the ESP busy. The history lives in the ESP's memory and starts fresh when the
-machine is switched off. It's a dashboard, not a log.
-
-### 🔢 Settings That Survive Everything
-
-The shot count, the last shot time, the measured warm-up time and the brew
-range are stored in the ESP's flash, so they survive power cuts and
-firmware updates. To change the brew range or correct the shot count, open
-**Settings** on the web page and confirm with the OTA password.
-
-### 🌙 Easy on the OLED
-
-OLEDs burn in. After 15 minutes without pump activity, the display dims and the
-status and temperature drift slowly across the screen. Any pump run wakes
-it, but runs under 10 seconds, like a flush or the boiler refill, bring the
-screensaver back after only 5 minutes. After 10 minutes
-without data from the machine, the display switches off completely, and it
-comes back on its own when the machine does.
+**Brewing** shows up after half a second of pump and counts the shot up live against
+the target zone: 3 s either side of the recipe's time, or 25–35 s without a recipe.
+**Warm-up** counts down from the warm-up time the display has learned from earlier cold
+starts and draws the temperature curve so far.
 
 <p align="center">
-  <img src="docs/screens/screensaver.svg" width="300" alt="Dimmed screensaver with READY and 93°" />
+  <img src="docs/display/picker-photos.png" width="440" alt="Bean picker: the open bags from Open Beans with their photos, the picked one marked" />&nbsp;
+  <img src="docs/display/editor-changed.png" width="440" alt="Recipe editor: dose, yield, grind and time with steppers and Save" />
 </p>
 
-### 📡 Updates over WiFi
+**Which bean are you grinding?** opens with a tap on the bean and lists the open bags
+from Open Beans. Tap one, and Ready shows its recipes. **Adjust recipe** changes dose,
+yield, grind and time in the steps the recipe's template allows, and saves them to Open
+Beans.
 
-After the first flash over USB, new firmware goes over WiFi (password
-protected), so the ESP can stay inside the machine. During an update the
-display shows *Updating..*.
+<p align="center">
+  <img src="docs/display/scan-preview.png" width="440" alt="Scan a new bag: the camera's live picture in a portrait frame, what to do, Cancel and Take photo" />&nbsp;
+  <img src="docs/display/scan-result.png" width="440" alt="Found on the label: the brand and name Open Beans read, with the roaster's photo, Cancel, Retake and Add bag" />
+</p>
 
----
+**Scan a new bag**, the last card on the picker, shows the camera's live picture: hold
+the bag's label up to the screen and take a photo. Open Beans reads brand and name from
+it and looks for the roaster's photo (up to two and a half minutes), and **Add bag**
+adds it as an open bag there and picks it here.
 
-## How It's Built
+<p align="center">
+  <img src="docs/display/settling.png" width="440" alt="Settling: coffee 98 °C above the brew range" />&nbsp;
+  <img src="docs/display/screensaver.png" width="440" alt="Screensaver: a glowing coffee bean, the clock, the last shot and today's count" />
+</p>
 
-One sketch on one ESP8266: no server, no cloud, no database. WiFi is
-optional; without it the timer works the same, just without the web page
-and OTA updates.
+Out of the brew range, after a shot or steaming, the screen shows only the temperature
+on its way back (**Settling** or **Heating**). After 15 minutes without the pump or a
+tap, the screensaver dims the display; after 10 minutes without data from the machine,
+it goes dark, and it comes back on its own when the machine does. The BOOT button on the
+side steps the brightness through 100, 60 and 30 %.
 
-```mermaid
-flowchart LR
-    subgraph Machine["☕ Lelit Mara X"]
-        Serial["Serial output<br/>9600 baud"]
-        Pump["Pump +<br/>reed switch"]
-    end
-    subgraph ESP["ESP8266 · marax-timer"]
-        Parse[Parse status line]
-        Logic["Status, warm-up,<br/>shot detection"]
-        Flash[("Flash<br/>shot count,<br/>last shot, warm-up")]
-        Web["Web server<br/>+ OTA"]
-    end
-    Serial --> Parse --> Logic
-    Pump --> Logic
-    Logic --> OLED["🖥️ SSD1306 OLED"]
-    Logic <--> Flash
-    Logic --> Web
-    Web -->|"http://marax-timer.local"| Browser["📱 Browser"]
-    IDE["💻 arduino-cli / IDE"] -->|OTA| Web
-```
+<p align="center">
+  <img src="docs/display/ready-no-open-beans.png" width="440" alt="Ready without Open Beans: the coffee temperature across the whole width, steam, last shot, today and the 25–35 s target zone" />
+</p>
 
-The Mara X continuously sends status lines like this one:
+**Without Open Beans** the display is the timer alone: Ready gives the coffee card the
+whole width and shows the 25–35 s target zone, and there's no bean, recipe, picker or
+scanning. See [Open Beans (Optional)](#open-beans-optional).
+
+The pictures come from the [simulator](#simulator-and-tests), with drawn stand-ins for
+the bag photos.
+
+## How It Works
+
+The Mara X sends a status line about once a second at 9600 baud:
 
 ```
 C1.06,116,124,093,0840,1,0
@@ -209,209 +111,377 @@ C1.06,116,124,093,0840,1,0
 | Fast-heat countdown | `0840` | s (not used) |
 | Heating element | `1` | `1` on, `0` off |
 
-If no line arrives for 5 seconds, the ESP sends XON (`0x11`) to ask the
-machine to start sending again.
+Lines whose fields don't have the machine's fixed widths are dropped, so a line that lost
+a byte can't turn `096` into 6 °C. If no line arrives for 5 seconds, the display sends
+XON (`0x11`) to ask the machine to start sending again. The serial polarity is found by
+itself: the Mara X V2 sends inverted, the V1 doesn't.
 
 | Status | Condition |
 |---|---|
-| **HEATING** | during warm-up: before the coffee temperature has reached 97 °C. Afterwards: below the brew range, rising by 2 °C or more over the last minute, or less than a minute of data yet |
-| **COOLING** | during warm-up: after reaching 97 °C, until the warm-up has ended. Afterwards: above the brew range and not rising |
-| **READY** | after warm-up: in the brew range and not rising |
+| **WARMING UP** | after switching on cold, until the heat exchanger has settled (below) |
+| **HEATING** | below the brew range, or still rising by 2 °C or more over the last minute (or less than a minute of data yet) |
+| **SETTLING** | above the brew range and not rising (`COOLING` on the web page) |
+| **READY** | in the brew range (93–94 °C by default) and no longer rising |
 | **NO DATA** | no valid line from the machine |
 
-The brew range is 93–94 °C by default and can be changed on the web page.
-The warm-up starts when the machine is switched on with the coffee
-temperature below the brew range (the median of the first three lines
-decides) and ends as described under
-[Warm-up Countdown That Learns](#-warm-up-countdown-that-learns). That rule
-lives in `timer/warmup.h`, the parser in `timer/machine.h`, both free of
-Arduino code and tested on a computer, the rule against recorded warm-ups:
+After switching on, the heat exchanger overshoots before it settles. The warm-up ends
+once the coffee temperature has overshot to at least 97 °C and then stayed for 2 minutes
+in the band from the bottom of the brew range to one degree above its top; passing
+through the brew range on the way up doesn't count. If it never overshoots, because the
+machine was still warm or the display restarted, 5 minutes in that band end it. Dips out
+of the band shorter than 10 s are ignored. Every cold start (below 40 °C) is timed, so
+the next countdown uses your machine's real warm-up time; until the first one is
+measured, it assumes 30 minutes.
 
-```bash
-g++ -std=c++17 -I timer test/warmup_test.cpp -o /tmp/warmup_test && /tmp/warmup_test
-g++ -std=c++17 -I timer test/machine_test.cpp -o /tmp/machine_test && /tmp/machine_test
-```
+Pump runs of 20 seconds or more count as shots: they update the last shot time, the
+shot counter and today's count. Shorter runs, like flushes and the boiler refill, don't.
+The vibratory pump makes the reed switch flutter at 50 Hz while it runs, and the serial
+wire next to it couples a spike into it with every line; the firmware tells the two
+apart (`timer-p4/main/machine_link.cpp`).
 
-Lines whose fields don't have the machine's fixed widths are dropped.
-SoftwareSerial can lose a byte while WiFi is busy, and the first line after
-a restart usually starts mid-line; without the check, `096` could read as
-6 °C or the countdown `0840` as an 840 °C coffee temperature.
-
-The warm-up state is also kept in the ESP's RTC memory, which survives a
-restart (OTA update, crash) but not a power cut. As the ESP gets its power
-from the machine, a restart resumes a running warm-up, keeping its elapsed
-time and whether it has overshot, and doesn't start a new one on a machine
-that was already on, even if it is just below the brew range after a shot.
-
----
+The shot count, the last shot, the learned warm-up time, the brew range, the picked bean
+and the brightness are kept in flash and survive power cuts and updates.
 
 ## Hardware
 
-- ESP8266 board: NodeMCU v2 or Wemos D1 mini (both have 4 MB of flash and the same pin labels)
-- SSD1306 OLED, 128×64, I²C (address `0x3C`)
-- Reed switch next to the pump, closed while the pump runs
-- A connection to the Mara X's serial interface
+Prices are rough, in euros, from the usual online shops; small parts often come only in
+packs.
 
-| ESP pin | GPIO | Connected to |
+| Qty | Part | For | Notes | ≈ € |
+|---|---|---|---|---|
+| 1 | **Guition JC4880P443C**, the `_I_W_Y` variant | the display | ESP32-P4 with 16 MB flash and 32 MB PSRAM, a 4.3" 480×800 IPS panel (ST7701S, MIPI-DSI) with GT911 touch, an ESP32-C6 for WiFi, and an OV02C10 camera (only used for scanning bags into Open Beans, off without it). The firmware shows its screens landscape. | 40 |
+| 1 | USB-C power supply, 5 V, at least 2 A, and a USB-C cable | power | into the display's USB-C port | 10 |
+| 1 | Reed switch, **normally open** | pump detection | glued to the pump's housing. The firmware expects normally open: GPIO50 has the internal pull-up, and a closed switch (low) means the pump runs. A normally-closed one would read as a pump that never stops. | 1 |
+| 1 + 1 | 1 kΩ and 2 kΩ resistor, ¼ W | the divider on the machine's TX line | | 1 |
+| ~15 | Dupont jumper wires, female–female | machine and reed switch to the display, and six for measuring the machine's pins | | 3 |
+| 1 | Male pin header strip, 2.54 mm | joining two female ends, or building the [divider into the cable](#building-the-divider-into-the-cable) | single pins snap off the strip | 1 |
+| 1 set | Heat shrink tubing, 2:1: 4.8 mm and 12.7 mm | 4.8 mm over each joint, 12.7 mm as an outer tube over the whole joint | | 5 |
+
+Optional, for mounting and tidying up:
+
+| Qty | Part | For | Notes | ≈ € |
+|---|---|---|---|---|
+| 4 | M2 standoffs, male–female, 10–15 mm | spacing the display off the wall | The display's mounting holes take M2 screws. The standoff's male stud must not be longer than the original screws' thread. | 3 |
+| 4 + 4 | M2 × 5 mm screws and M2 washers | fixing the hanger plates to the standoffs | | 2 |
+| 2 | Keyhole hanger plates | hanging it on two nails | | 2 |
+| 2 | Small rubber bumpers | the two lower standoffs, so they don't mark the wall | | 2 |
+| 1 m | Self-closing braided cable sleeve, 8–10 mm | bundling the wires | | 4 |
+
+Tools: a soldering iron, solder and a multimeter.
+
+More about the board (pins, buttons, camera): [`timer-p4/README.md`](timer-p4/README.md#the-board).
+
+## Wiring
+
+Everything goes to the 2×13 header **JP1** on the back of the display. Pin 1 is at the
+end above the two USB-C ports; the odd pins form the row towards the middle of the board.
+
+| JP1 pin | Signal | Connected to |
 |---|---|---|
-| D5 | 14 | Machine TX (ESP receives) |
-| D6 | 12 | Machine RX (ESP sends XON) |
-| D7 | 13 | Reed switch (other side to GND, internal pull-up) |
-| D2 | 4 | OLED SDA |
-| D3 | 0 | OLED SCL |
-| 3V3 / GND | – | OLED power |
+| 1 | 3V3 | nothing |
+| 2 | 5V | nothing: **don't connect the machine's lines here** |
+| 5 | GND | machine GND and the divider's 2 kΩ |
+| 6 | GND | the reed switch's other side (or join it to the machine's GND wire instead) |
+| 7 | GPIO52 | machine TX, through the 1 kΩ / 2 kΩ divider |
+| 9 | GPIO51 | optional, usually left free: machine RX (3.3 V is enough for it), only if reliably identified |
+| 11 | GPIO50 | reed switch (internal pull-up, closed pulls it to GND) |
 
----
+The machine's controller is a 5 V system, so its TX goes through a divider to about
+3.3 V before it reaches the ESP32-P4:
 
-## Setup Guide
-
-### 1. Install the Toolchain
-
-With [arduino-cli](https://arduino.github.io/arduino-cli/) (or the same
-packages in the Arduino IDE):
-
-```bash
-brew install arduino-cli
-arduino-cli config init
-arduino-cli config add board_manager.additional_urls https://arduino.esp8266.com/stable/package_esp8266com_index.json
-arduino-cli core update-index && arduino-cli core install esp8266:esp8266
-arduino-cli lib install "Adafruit SSD1306" "Adafruit GFX Library"
+```
+machine TX ──[ 1 kΩ ]──┬──► JP1 pin 7 (GPIO52)
+                       │
+                   [ 2 kΩ ]
+                       │
+                      GND (JP1 pin 5)
 ```
 
-### 2. Add Your Credentials
+The pins of the outer row next to these (8, 10, 12: GPIO33, 31, 30) work the same way;
+the firmware listens on both rows. `http://marax-display.local/diag` shows what arrives
+on each: lines read and damaged, the serial polarity, and the reed switch.
 
-```bash
-cp timer/secrets.h.example timer/secrets.h
+### Connecting to the Machine
+
+The Mara X's serial port is a 6-pin connector on the Gicar control unit, on the underside
+of the machine (a Home Barista report calls it CN10); you reach it by taking off the
+bottom plate. It runs at 9600 baud.
+
+Only GND and the machine's TX are needed: the machine sends its status about once a
+second by itself. The machine's RX is optional. The display uses it only to send XON
+after 5 s without data, asking the machine to start sending again; without it, a machine
+that has gone quiet stays quiet until it starts again by itself. A voltmeter can't tell
+RX apart from a supply pin: an idle RX input on a 5 V controller usually sits at a steady
+5 V too. So leave RX unconnected unless you have a reliable identification, such as a
+pinout confirmed for your exact controller version; the display works without it.
+
+**The pinout isn't settled.** The sources disagree, and the Mara X V1 and V2 may differ:
+
+- [alexrus/marax_timer](https://github.com/alexrus/marax_timer): pin 3 is the machine's
+  RX, pin 4 its TX; swap them if it doesn't work.
+- A [Home Barista report](https://www.home-barista.com/repairs/lelit-mara-x-esp32-monitor-mod-tx-signal-too-weak-0-0-5v-instead-0-5v-t103616.html)
+  measured pin 3 as TX and pin 4 as GND. As its title says, TX there swung only
+  0–0.5 V instead of 0–5 V, so a weak TX has been seen on that machine. Through the
+  1 kΩ / 2 kΩ divider, 0–0.5 V becomes about 0–0.33 V, which the display can't read. But a
+  V2 sends inverted, so its TX idles near 0 V and a multimeter shows only a small wobble
+  on a healthy line too. Let `/diag` decide: its "Machine serial" section shows the level
+  changes and the valid and damaged lines received on each pin; valid lines mean it works.
+- A [Home Assistant thread](https://community.home-assistant.io/t/home-assistant-integration-for-lelit-marax-with-esphome/530847)
+  says the older pinouts don't match the V2 unit; its poster measured a V2, counting from
+  the wall side, as pin 3 TX and pin 4 GND, which agrees with the Home Barista report.
+- [Jerey/mara-x-meter](https://github.com/Jerey/mara-x-meter) has a photo of the
+  connector.
+
+The sources may also count the pins from different ends. So measure before connecting
+anything:
+
+1. Unplug the machine from the mains, then take off the bottom plate.
+2. Push a female Dupont lead onto each of the six pins, label them 1–6, route them out
+   of the machine and put the bottom plate back on. Don't trap the leads under the plate
+   or its feet, and keep their free ends apart: two ends touching can short a supply.
+3. Plug it in, switch it on, and measure at the free ends of the leads (DC volts),
+   touching one lead end at a time. Never probe inside the open machine while it is
+   plugged in.
+   - GND: put the black probe on a candidate lead's free end. It is GND when no other pin reads
+     negative against it, the supply pins read a steady ~5 V or ~12 V, and TX
+     fluctuates. Continuity to the chassis may help, but the control unit's ground
+     needn't be tied to it: if nothing beeps against the chassis, don't guess. Check that
+     what you find matches the sources above.
+   - TX is the pin whose voltage keeps fluctuating against GND, as the machine sends a
+     line about once a second.
+   - A pin that sits at a steady 5 V or 12 V is a supply, or possibly RX: never connect
+     it to the display.
+4. Unplug the machine again before changing anything.
+
+The Mara X is a mains appliance with a boiler: opening it and connecting anything to it
+is at your own risk.
+
+### The Reed Switch
+
+Glue the reed switch onto the housing of the vibration pump, so the pump's magnetic field
+closes it while it runs. One end goes to JP1 pin 11 (GPIO50), the other to GND: join it
+to the machine's GND wire at the machine end, so the cable needs three wires (GND, TX,
+reed), four with RX; or run it as a separate wire to JP1 pin 6. Check on
+`http://marax-display.local/diag` that it closes with the pump and opens again after;
+move it along the housing if it doesn't.
+
+### Building the Divider into the Cable
+
+Instead of a board, the divider can sit inline at the joint between the wires from the
+machine and the wires to the display, built from single header pins whose long side
+plugs into a female Dupont end:
+
+```
+ from the machine                                    to the display (JP1)
+
+ TX  ──────────[ pin A ]──[ 1 kΩ ]──┬──[ pin B ]────────── pin 7 (GPIO52)
+                                    │
+                                 [ 2 kΩ ]
+                                    │
+ GND ──────────[ pin  ]═════════════╧═══[ pin  ]────────── pin 5 (GND)
+              two pins bridged: machine GND and the display cable's GND
 ```
 
-Fill in your WiFi name and password and choose an OTA password.
-`secrets.h` is gitignored; never commit it.
+Pin A goes into the machine's TX wire, pin B into the wire to JP1 pin 7. Solder the 1 kΩ
+between the short sides of A and B, and the 2 kΩ from B to the GND joint: two pins
+soldered together, one for the machine's GND, one for the display cable's GND. Put
+4.8 mm heat shrink over each joint and a 12.7 mm tube over the whole thing.
 
-### 3. First Flash over USB
+## Setup
 
-```bash
-arduino-cli compile -b esp8266:esp8266:nodemcuv2 timer
-arduino-cli board list    # the ESP shows up as /dev/cu.usbserial-* or /dev/cu.wchusbserial*
-arduino-cli upload -b esp8266:esp8266:nodemcuv2 -p /dev/cu.usbserial-10 timer
-arduino-cli monitor -p /dev/cu.usbserial-10 -c baudrate=9600
-```
+### 1. Install ESP-IDF
 
-The serial monitor shows `Shot count is 5432` and, once WiFi is up,
-`WiFi connected, OTA ready at <IP>`. If the board doesn't show up at all,
-the USB cable may be charge-only, or the USB-serial chip (CH340/CP2102)
-needs a driver.
-
-The first start stores `INITIAL_SHOT_COUNT` as the shot count. Set it to
-your machine's count before the first flash, or correct it later on the
-web page.
-
-> If the ESP gets its power from the coffee machine, unplug it there while
-> it's on USB, so it isn't powered from two sides at once.
-
-### 4. Later Updates over WiFi
+The firmware needs [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/latest/esp32p4/get-started/)
+6.1, at a commit of the 6.1 branch after the v6.1.1 release (revision v3 of the P4 needs a
+MIPI-DSI timing fix that came after it):
 
 ```bash
-arduino-cli board list    # the ESP shows up as a network port with its IP
-arduino-cli compile -b esp8266:esp8266:nodemcuv2 timer
-arduino-cli upload -b esp8266:esp8266:nodemcuv2 -p <ESP IP> --protocol network \
-  --upload-field password=<your OTA password> timer
+git clone --branch release/v6.1 https://github.com/espressif/esp-idf.git ~/esp/esp-idf-v6.1
+cd ~/esp/esp-idf-v6.1 && git checkout 1c8a2feb81 && git submodule update --init --recursive
+./install.sh esp32p4
 ```
 
-In the Arduino IDE, pick `marax-timer` under *Tools > Port*. Updates keep
-the stored shot count, last shot time, warm-up time and brew range.
+This works on Linux and macOS (Apple Silicon included).
 
-> **macOS firewall:** if the upload authenticates and then fails with
-> `No response from device`, the firewall blocked the ESP's connection back
-> to your Mac. Allow incoming connections for the Python that ships with the
-> ESP8266 core (`~/Library/Arduino15/packages/esp8266/tools/python3/*/python3`).
+### 2. Add Your Settings
 
----
+```bash
+cp timer-p4/secrets.h.example timer-p4/secrets.h
+```
 
-## Configuration
+Fill in your WiFi name and password and choose an OTA password; it protects updates and
+the settings on the web page. Set `OPEN_BEANS_URL` and `OPEN_BEANS_TOKEN`, or leave both
+empty to run [without Open Beans](#open-beans-optional). `WIFI_COUNTRY` and `TIMEZONE`
+are optional. `secrets.h` is ignored by git; never commit it.
 
-Everything lives in constants at the top of
-[`timer/timer.ino`](timer/timer.ino). The ones you're most likely to change:
+### 3. Build
 
-| Setting | Default | What it does |
-|---|---|---|
-| `TARGET_SHOT_MIN` / `TARGET_SHOT_MAX` | 25 / 35 s | Target zone markers on the brew bar |
-| `PROGRESS_BAR_SECONDS` | 40 s | Time for a full brew bar |
-| `MIN_SHOT_SECONDS` | 20 s | Shorter pump runs don't count as shots |
-| `SHOT_HOLD_TIME` | 5 s | Time the brew screen holds the final time after a shot |
-| `BREW_SCREEN_DELAY` | 0.5 s | Pump time before the brew screen shows |
-| `DEFAULT_BREW_TEMP_MIN` / `DEFAULT_BREW_TEMP_MAX` | 93 / 94 °C | Brew range for READY until it is changed on the web page |
-| `TREND_THRESHOLD` | 2 °C | Change per minute that counts as rising |
-| `WARMUP_SECONDS` | 30 min | Expected warm-up until a cold start has been measured |
-| `WARMUP_SECONDS_MIN` / `WARMUP_SECONDS_MAX` | 15 / 45 min | Measured warm-up times outside this range are not used |
-| `WARMUP_COLD_TEMP` | 40 °C | Warm-ups starting below this are measured |
-| `warmup::PEAK_TEMP` | 97 °C | Overshoot after switching on (in `warmup.h`) |
-| `warmup::SETTLE_AFTER_PEAK` / `SETTLE_NO_PEAK` | 2 / 5 min | Time in the band that ends the warm-up with / without the overshoot |
-| `warmup::BAND_GRACE` | 10 s | Shorter dips out of the band don't restart that time |
-| `MACHINE_OFF_TIMEOUT` | 20 s | Data gap that counts as switching off; shorter gaps don't interrupt the warm-up |
-| `SCREENSAVER_TIMEOUT` | 15 min | Time without pump activity until the dimmed screensaver |
-| `SCREENSAVER_WAKE_SECONDS` | 10 s | Shorter pump runs during the screensaver wake it only for `SCREENSAVER_SHORT_TIMEOUT` |
-| `SCREENSAVER_SHORT_TIMEOUT` | 5 min | Time until the screensaver returns after such a short run |
-| `DISPLAY_OFF_TIMEOUT` | 10 min | Time without machine data until the display switches off |
-| `INITIAL_SHOT_COUNT` | 5432 | Shot count on the very first start |
-| `HOSTNAME` | `marax-timer` | Network name for the web page and OTA |
+```bash
+cd timer-p4
+. ~/esp/esp-idf-v6.1/export.sh
+idf.py build
+```
 
----
+The component versions are pinned in `timer-p4/dependencies.lock`.
 
-## Web API
+### 4. First Flash over USB
 
-The web page uses a small JSON API, handy for scripts or a home automation
-setup:
+Use the USB-C port marked full speed (the P4's own USB serial; the other one only powers
+the board). On Linux, name the port by its id so nothing else on the computer gets
+flashed:
 
-| Endpoint | Returns |
+```bash
+idf.py -p /dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_* flash monitor
+```
+
+On a Mac the port is `/dev/cu.usbmodem…`. The first flash sets up two app slots for
+updates over WiFi.
+
+### 5. Later Updates over WiFi
+
+```bash
+idf.py build && ../tools/ota-p4.sh
+```
+
+[`tools/ota-p4.sh`](tools/ota-p4.sh) posts the build to `http://marax-display.local/ota`
+with `OTA_PASSWORD` (pass an IP address as its argument if `.local` names don't resolve).
+The display restarts into it, and if the new build doesn't reach the network within 90
+seconds, it goes back to the previous one by itself. `http://marax-display.local/diag`
+shows the running version.
+
+The shot count starts at 0; set your machine's count on the web page under **Settings**.
+
+## Open Beans (Optional)
+
+[Open Beans](https://github.com/thkleinert/open-beans) is a separate web app for your
+coffee beans and recipes. With it, the display polls the open bags and their recipes
+every minute, shows the bag photos, saves edited recipes and taken grind suggestions,
+and adds bags scanned with the camera. Set `OPEN_BEANS_URL` to your instance and
+`OPEN_BEANS_TOKEN` to its `DISPLAY_TOKEN` (see the Open Beans README, "Connect an
+Espresso Machine Display").
+
+To run without it, leave `OPEN_BEANS_URL` empty (`""`). The display then makes no
+requests to Open Beans, Ready shows no bean card and nothing opens the picker; the camera
+stays off and `/camera.jpg` isn't served. Every shot is timed against the 25–35 s default
+zone.
+
+## Web Page and API
+
+Open **http://marax-display.local** on any device in the same WiFi. The page updates
+every second: status, temperatures, steam target, coffee or steam priority, the warm-up
+progress, a live shot timer, and a chart of the last hour with every shot marked. It's a
+single self-contained page with light and dark mode and no external requests.
+
+<p align="center">
+  <img src="docs/screenshots/web-ready.png" width="260" alt="Web page with temperatures, last shot, shot count and an hour of temperature history" />&nbsp;
+  <img src="docs/screenshots/web-brew.png" width="260" alt="Web page during a shot, with a live timer and target zone" />&nbsp;
+  <img src="docs/screenshots/web-warmup.png" width="260" alt="Web page during warm-up with time left" />
+</p>
+
+| Endpoint | What it does |
 |---|---|
 | `GET /api/status` | Status, temperatures, heater, mode, pump and brew time, last shot, shot counts, warm-up progress |
 | `GET /api/history` | Coffee and steam temperature every 10 s for the last hour (oldest first, `0` = no data) and the recent shots |
 | `POST /api/shot-count` | Sets the shot count; form fields `count` and `password` (the OTA password) |
 | `POST /api/brew-range` | Sets the brew range in °C; form fields `min`, `max` and `password` |
+| `GET /diag` | Plain-text diagnostics: version, serial line, reed switch, Open Beans, camera (no password) |
+| `GET /camera.jpg` | Takes a 1920×1080 still with the camera, with the `X-OTA-Password` header; only when Open Beans is set up |
+| `POST /ota` | A new firmware build, with the `X-OTA-Password` header |
 
 ```bash
-curl http://marax-timer.local/api/status
+curl http://marax-display.local/api/status
+curl -H "X-OTA-Password: <OTA_PASSWORD>" -o still.jpg http://marax-display.local/camera.jpg
 ```
 
-The API is plain HTTP on your local network. Only the settings need the
-password.
+Everything is plain HTTP on your local network. The settings, updates and camera stills
+need the OTA password (it travels unencrypted, like everything else here). A wrong or
+missing one gets `403` from the settings forms and `401` from `/ota` and `/camera.jpg`. The page, `/api/status`, `/api/history` and `/diag` need none.
+`/diag` shows the firmware version and uptime, what arrives on the serial line and the
+reed switch, the button and I2C bus, how the last Open Beans sync, camera still and scan
+went, and free memory; it shows no passwords, tokens, WiFi details or the Open Beans
+address. Anyone on the network can read these, so keep the display on a network you
+trust.
 
----
+## Simulator and Tests
 
-## Project Structure
-
-```
-timer/
-  timer.ino            Firmware: serial parsing, status, warm-up, shot timer,
-                       display, storage, web server and OTA
-  web.h                The web page, a single self-contained HTML file
-  secrets.h.example    Template for WiFi and OTA credentials (copy to secrets.h)
-docs/
-  render_screens.py    Draws the OLED sketches below from the display's font
-  screens/             OLED sketches (SVG)
-  screenshots/         Web page screenshots
-pinout.xlsx            ESP8266 pin planning
-```
-
-The OLED sketches are drawn pixel for pixel with the display's own 5×7
-font. After changing the layout, update `docs/render_screens.py` to match
-and run:
+The screens are plain C on LVGL and also build on a PC. The simulator renders every
+screen with sample data into PNG files, without a display or SDL:
 
 ```bash
-python3 docs/render_screens.py ~/Documents/Arduino/libraries/Adafruit_GFX_Library/glcdfont.c
+make -C sim -j4        # downloads LVGL once, builds, writes sim/out/*.png
 ```
 
----
+It needs a C compiler, make, curl and tar. The sample data lives in
+[`sim/main.c`](sim/main.c), which also taps the touch screen where a scene needs it. The
+pictures in this README are its output, put into a drawing of the display by
+[`tools/bezel.py`](tools/bezel.py) (needs Pillow):
 
-## Credits
+```bash
+python3 tools/bezel.py sim/out docs/display ready-photo shot-slow brewing warmup \
+  picker-photos editor-changed settling screensaver scan-preview scan-result ready-no-open-beans
+```
 
-Based on [alexrus/marax_timer](https://github.com/alexrus/marax_timer).
+The logic without hardware is tested with plain g++, from the repository root:
 
----
+```bash
+g++ -std=c++17 -I timer-p4/src test/machine_test.cpp -o /tmp/machine_test && /tmp/machine_test
+g++ -std=c++17 -I timer-p4/src test/warmup_test.cpp -o /tmp/warmup_test && /tmp/warmup_test
+g++ -std=c++17 -I timer-p4/src test/shot_rules_test.cpp timer-p4/src/shot_rules.c -o /tmp/shot_rules_test && /tmp/shot_rules_test
+g++ -std=c++17 -I timer-p4/src/ui test/ui_format_test.cpp timer-p4/src/ui/ui_format.c -o /tmp/ui_format_test && /tmp/ui_format_test
+```
 
-<div align="center">
-  <sub>
-    Built with the <a href="https://github.com/esp8266/Arduino">ESP8266 Arduino core</a> and
-    <a href="https://github.com/adafruit/Adafruit_SSD1306">Adafruit SSD1306</a>.
-  </sub>
-</div>
+They cover the serial-line parser, the end of the warm-up against recorded warm-ups, the
+target zone and grind suggestion, and the number formatting.
+
+## Project Layout
+
+```
+timer-p4/        the firmware (ESP-IDF), see timer-p4/README.md
+  main/          board, display, network, updates, web page, machine link, timer logic,
+                 Open Beans, camera, and app.c, which decides what the screens show
+  src/           plain C/C++ shared with the tests: machine.h (serial-line parser),
+                 warmup.h (end of the warm-up), shot_rules.* (target zone, grind suggestion)
+  src/ui/        the screens, plain C on LVGL 9, shared by the firmware and sim/
+  secrets.h.example
+sim/             renders the screens to PNG on a PC
+test/            unit tests, plain g++
+tools/           ota-p4.sh (updates over WiFi), bezel.py (README pictures),
+                 make-fonts.sh and make-bean.py (generated UI assets)
+docs/            the pictures in this README
+licenses/        the third-party license texts (see Credits and Licenses)
+```
+
+## Credits and Licenses
+
+MaraX Display is released under the [MIT License](LICENSE).
+
+It includes or builds on:
+
+- [LVGL](https://github.com/lvgl/lvgl) 9.6, MIT License, for the screens (fetched by the
+  ESP-IDF component manager and by `sim/Makefile`, not stored here)
+- [ESP-IDF](https://github.com/espressif/esp-idf) and Espressif's components for the
+  panel, touch, WiFi through the C6, mDNS and cJSON (see
+  [`timer-p4/main/idf_component.yml`](timer-p4/main/idf_component.yml)), Apache License 2.0
+  (cJSON: MIT)
+- [Space Grotesk](https://github.com/floriankarsten/space-grotesk) (Copyright 2020 The Space
+  Grotesk Project Authors) and [Inter](https://github.com/rsms/inter) (Copyright (c) 2016
+  The Inter Project Authors), both SIL Open Font License 1.1
+  ([`licenses/OFL-SpaceGrotesk.txt`](licenses/OFL-SpaceGrotesk.txt),
+  [`licenses/OFL-Inter.txt`](licenses/OFL-Inter.txt)), and [Lucide](https://lucide.dev)
+  icons (Copyright (c) 2026 Lucide Icons and Contributors), ISC License, some of them
+  derived from Feather (Copyright (c) 2013-present Cole Bemis), MIT License
+  ([`licenses/Lucide-ISC-and-Feather-MIT.txt`](licenses/Lucide-ISC-and-Feather-MIT.txt));
+  converted to LVGL bitmaps in `timer-p4/src/ui/fonts/` by
+  [`tools/make-fonts.sh`](tools/make-fonts.sh)
+- The OV02C10 camera's register table in `timer-p4/main/camera.c`, from an unreleased
+  version of Espressif's `esp_cam_sensor` driver (Copyright 2024 Espressif Systems
+  (Shanghai) CO LTD), Apache License 2.0 ([`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt))
+- The panel's init sequence in `timer-p4/main/board.c`, from ESPHome's
+  [`JC4880P443` model](https://github.com/esphome/esphome/blob/dev/esphome/components/mipi_dsi/models/guition.py),
+  MIT License (ESPHome's Python code)
+
+The full texts of these licenses are in [`licenses/`](licenses/).
+
+The ESP8266 version this grew from started from
+[alexrus/marax_timer](https://github.com/alexrus/marax_timer) (MIT License, Copyright (c)
+2020 Alex Rus).
