@@ -180,9 +180,10 @@ end above the two USB-C ports; the odd pins form the row towards the middle of t
 |---|---|---|
 | 1 | 3V3 | nothing |
 | 2 | 5V | nothing: **don't connect the machine's lines here** |
-| 5 | GND | machine GND, the divider's 2 kΩ, the reed switch's other side |
+| 5 | GND | machine GND and the divider's 2 kΩ |
+| 6 | GND | the reed switch's other side (or join it to the machine's GND wire instead) |
 | 7 | GPIO52 | machine TX, through the 1 kΩ / 2 kΩ divider |
-| 9 | GPIO51 | machine RX (3.3 V is enough for it) |
+| 9 | GPIO51 | optional: machine RX (3.3 V is enough for it), only once identified |
 | 11 | GPIO50 | reed switch (internal pull-up, closed pulls it to GND) |
 
 The machine's controller is a 5 V system, so its TX goes through a divider to about
@@ -203,31 +204,44 @@ on each: lines read and damaged, the serial polarity, and the reed switch.
 ### Connecting to the Machine
 
 The Mara X's serial port is a 6-pin connector on the Gicar control unit, on the underside
-of the machine (labelled CN10 in community reports); you reach it by taking off the
-bottom plate. It runs at 9600 baud. Only GND and the machine's TX are needed to read the
-temperatures; the display uses the machine's RX only to send XON when the line goes
-quiet.
+of the machine (a Home Barista report calls it CN10); you reach it by taking off the
+bottom plate. It runs at 9600 baud.
+
+Only GND and the machine's TX are needed: the machine sends its status about once a
+second by itself. The machine's RX is optional. The display uses it only to send XON
+after 5 s without data, asking the machine to start sending again; without it, a machine
+that has gone quiet stays quiet until it starts again by itself. Leave RX unconnected
+unless you have positively identified it.
 
 **The pinout isn't settled.** The sources disagree, and the Mara X V1 and V2 may differ:
 
 - [alexrus/marax_timer](https://github.com/alexrus/marax_timer): pin 3 is the machine's
   RX, pin 4 its TX; swap them if it doesn't work.
-- A [Home-Barista report](https://www.home-barista.com/repairs/lelit-mara-x-esp32-monitor-mod-tx-signal-too-weak-0-0-5v-instead-0-5v-t103616.html)
-  measured pin 3 as TX and pin 4 as GND.
+- A [Home Barista report](https://www.home-barista.com/repairs/lelit-mara-x-esp32-monitor-mod-tx-signal-too-weak-0-0-5v-instead-0-5v-t103616.html)
+  measured pin 3 as TX and pin 4 as GND. As its title says, TX there swung only
+  0–0.5 V instead of 0–5 V, so a weak signal on your machine has been seen before.
 - A [Home Assistant thread](https://community.home-assistant.io/t/home-assistant-integration-for-lelit-marax-with-esphome/530847)
-  says the older pinouts don't match the V2 unit.
+  says the older pinouts don't match the V2 unit; its poster measured a V2, counting from
+  the wall side, as pin 3 TX and pin 4 GND, which agrees with the Home Barista report.
 - [Jerey/mara-x-meter](https://github.com/Jerey/mara-x-meter) has a photo of the
   connector.
 
-So measure before connecting anything:
+The sources may also count the pins from different ends. So measure before connecting
+anything:
 
-1. Unplug the machine from the mains before you open it.
-2. With it unplugged, find GND with the multimeter's continuity test: the pin that beeps
-   against the chassis or another known ground.
-3. Close it up, plug it in and switch it on, and measure each remaining pin against GND
-   (DC volts): TX is the one whose voltage keeps fluctuating, as the machine sends a line
-   about once a second.
-4. Unplug it again before connecting the wires.
+1. Unplug the machine from the mains, then take off the bottom plate.
+2. Push a female Dupont lead onto each of the six pins, label them 1–6, route them out
+   of the machine and put the bottom plate back on.
+3. Plug it in, switch it on, and measure at the free ends of the leads (DC volts). Never
+   probe inside the open machine while it is plugged in.
+   - GND is the pin against which the others show steady voltages, e.g. 5 V or 12 V on
+     the supply pin. Continuity to the chassis may help, but the control unit's ground
+     needn't be tied to it: if nothing beeps against the chassis, don't guess. Check that
+     what you find matches the sources above.
+   - TX is the pin whose voltage keeps fluctuating against GND, as the machine sends a
+     line about once a second.
+   - A pin that sits at a steady 5 V or 12 V is a supply: never connect it to the display.
+4. Unplug the machine again before changing anything.
 
 The Mara X is a mains appliance with a boiler: opening it and connecting anything to it
 is at your own risk.
@@ -235,7 +249,9 @@ is at your own risk.
 ### The Reed Switch
 
 Glue the reed switch onto the housing of the vibration pump, so the pump's magnetic field
-closes it while it runs. One end goes to JP1 pin 11 (GPIO50), the other to GND. Check on
+closes it while it runs. One end goes to JP1 pin 11 (GPIO50), the other to GND: JP1 pin
+6, or join it to the machine's GND wire at the machine end, so the cable needs only
+four wires (GND, TX, RX, reed; three without RX). Check on
 `http://marax-display.local/diag` that it closes with the pump and opens again after;
 move it along the housing if it doesn't.
 
