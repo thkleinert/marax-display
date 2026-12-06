@@ -1,5 +1,5 @@
 // web page served at http://marax-display.local, polls /api/status every second and /api/history every 10 s while visible
-const char WEB_PAGE[] PROGMEM = R"html(<!doctype html>
+const char WEB_PAGE[] = R"html(<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -115,7 +115,7 @@ footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 2
     </details>
   </div>
 
-  <footer id="footer">marax-timer</footer>
+  <footer id="footer">maraXcode</footer>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -140,7 +140,7 @@ function render(s) {
   $('count').textContent = s.shotCount.toLocaleString('en');
   $('session').textContent = s.shotsSinceStart + ' since switching on';
   $('mode').textContent = { C: 'coffee priority', V: 'steam priority' }[s.mode] || '';
-  $('footer').textContent = 'marax-timer · up ' + clock(Math.floor(s.uptime / 60)).replace(':', 'h ') + 'm';
+  $('footer').textContent = 'maraXcode · up ' + clock(Math.floor(s.uptime / 60)).replace(':', 'h ') + 'm';
 
   $('brew').classList.toggle('hidden', !s.pumpRunning);
   if (s.pumpRunning) {

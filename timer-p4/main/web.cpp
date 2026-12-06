@@ -20,7 +20,6 @@ extern "C" {
 #include "secrets.h"
 #include "timer_logic.h"
 
-#define PROGMEM
 #include "web_page.h" // WEB_PAGE
 
 static bool same_secret(const char *a, const char *b) {
