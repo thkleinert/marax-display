@@ -18,6 +18,14 @@
 #include "net.h"
 #include "secrets.h"
 
+// An empty OPEN_BEANS_URL runs the display without Open Beans
+#ifndef OPEN_BEANS_URL
+#define OPEN_BEANS_URL ""
+#endif
+#ifndef OPEN_BEANS_TOKEN
+#define OPEN_BEANS_TOKEN ""
+#endif
+
 static const char *TAG = "open_beans";
 
 #define POLL_MS (60 * 1000)
@@ -311,8 +319,16 @@ static void fetch_task(void *arg) {
   }
 }
 
+bool open_beans_enabled(void) {
+  return OPEN_BEANS_URL[0] != '\0';
+}
+
 void open_beans_start(open_beans_changed_cb_t changed) {
   lock = xSemaphoreCreateMutex();
+  if (!open_beans_enabled()) {
+    ESP_LOGI(TAG, "OPEN_BEANS_URL is empty, running without Open Beans");
+    return;
+  }
   on_changed = changed;
   xTaskCreate(fetch_task, "open_beans", 8192, NULL, 3, &fetcher);
 }
@@ -324,6 +340,10 @@ void open_beans_get(open_beans_list_t *out) {
 }
 
 void open_beans_describe(char *text, size_t size) {
+  if (!open_beans_enabled()) {
+    snprintf(text, size, "\nOpen Beans: not set up (OPEN_BEANS_URL is empty)\n");
+    return;
+  }
   xSemaphoreTake(lock, portMAX_DELAY);
   long long ago = list.synced_us < 0 ? -1 : (esp_timer_get_time() - list.synced_us) / 1000000;
   int loaded = 0, failed = 0;
@@ -395,7 +415,7 @@ static void save_task(void *arg) {
 }
 
 bool open_beans_save(int recipe_id, const ui_recipe_t *recipe, open_beans_saved_cb_t done) {
-  if (saving) return false;
+  if (saving || !open_beans_enabled()) return false;
   save_job_t *job = malloc(sizeof(*job));
   if (!job) return false;
   job->recipe_id = recipe_id;

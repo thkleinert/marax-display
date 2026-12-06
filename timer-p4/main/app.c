@@ -299,6 +299,8 @@ static void update_scan(void) {
 }
 
 static void on_nav(ui_nav_t target) {
+  // without Open Beans the screens offer no picker or scan; a stray tap stays on Ready
+  if (!model.open_beans && (target == UI_NAV_PICKER || target == UI_NAV_SCAN)) target = UI_NAV_BACK;
   switch (target) {
   case UI_NAV_SCAN:
     start_camera();
@@ -498,6 +500,7 @@ static void update(lv_timer_t *timer) {
 
 void app_start(void) {
   model.hour = -1; // no clock until the time comes from the network
+  model.open_beans = open_beans_enabled();
   beans.synced_us = -1;
 
   load_pick();
@@ -519,5 +522,5 @@ void app_start_network(void) {
   tzset();
   esp_sntp_config_t sntp = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
   esp_netif_sntp_init(&sntp);
-  open_beans_start(beans_changed);
+  open_beans_start(beans_changed); // does nothing without OPEN_BEANS_URL
 }

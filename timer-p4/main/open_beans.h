@@ -1,5 +1,6 @@
 // The open bags and their recipes from Open Beans, through its display API
-// (OPEN_BEANS_URL and OPEN_BEANS_TOKEN in secrets.h):
+// (OPEN_BEANS_URL and OPEN_BEANS_TOKEN in secrets.h; an empty OPEN_BEANS_URL turns
+// Open Beans off: no requests, and the calls below do nothing):
 //
 //   GET   /api/display               polled every minute, a 304 while nothing changed
 //   GET   /api/display/images/<key>?size=240  each bag photo once, as a PNG thumbnail
@@ -28,6 +29,9 @@ typedef void (*open_beans_changed_cb_t)(void);
 
 /** Called from the save task when Open Beans answered: ok with the stored values, or not. */
 typedef void (*open_beans_saved_cb_t)(bool ok, int recipe_id, const ui_recipe_t *stored);
+
+/** Whether OPEN_BEANS_URL is set. */
+bool open_beans_enabled(void);
 
 /** Starts polling once the network is up. */
 void open_beans_start(open_beans_changed_cb_t changed);

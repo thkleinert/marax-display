@@ -65,7 +65,8 @@ typedef struct {
   int minute;
   bool wifi;
 
-  bool has_bean; // false until a bean is picked
+  bool open_beans; // Open Beans is set up; without it there's no bean, recipe or picker
+  bool has_bean;   // false until a bean is picked
   ui_bean_t bean;
   uint8_t recipe; // index into bean.recipes
 

@@ -159,6 +159,7 @@ static ui_model_t ready_model(void) {
   m.hour = 7;
   m.minute = 42;
   m.wifi = true;
+  m.open_beans = true;
   m.has_bean = true;
   snprintf(m.bean.brand, sizeof(m.bean.brand), "Roastery A");
   snprintf(m.bean.name, sizeof(m.bean.name), "Ethiopia Guji Natural");
@@ -346,6 +347,16 @@ int main(int argc, char **argv) {
   render();
   failed |= write_png(out, "ready-no-recipe");
 
+  // without Open Beans (OPEN_BEANS_URL empty): no bean card, a tap there does nothing
+  m = ready_model();
+  m.open_beans = false;
+  m.has_bean = false;
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "ready-no-open-beans");
+  tap(600, 135);
+  printf("    (expected: nothing)\n");
+
   // warm-up, 11:20 into a learned 24 min cold start
   m = ready_model();
   m.status = UI_STATUS_HEATING;
@@ -400,6 +411,11 @@ int main(int argc, char **argv) {
   ui_show_brewing(&m);
   render();
   failed |= write_png(out, "brewing-no-recipe");
+  m.open_beans = m.has_bean = false;
+  m.brew_ms = 27800;
+  ui_show_brewing(&m);
+  render();
+  failed |= write_png(out, "brewing-no-open-beans");
 
   // shot done: too slow with a suggestion, on target, too fast
   static const uint8_t earlier[] = {27, 29, 33, 26, 28};

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../shot_rules.h"
 #include "ui.h"
 #include "ui_format.h"
 #include "ui_parts.h"
@@ -15,8 +16,8 @@ static struct {
   ui_topbar_t bar;
   ui_scale_t scale;
   lv_obj_t *temp;
-  lv_obj_t *steam, *last_shot, *today;
-  lv_obj_t *bag, *photo, *brand, *name, *single_recipe;
+  lv_obj_t *steam, *last_shot, *today, *zone;
+  lv_obj_t *bean_card, *bag, *photo, *brand, *name, *single_recipe;
   lv_obj_t *tabs, *tab[UI_MAX_RECIPES], *tab_label[UI_MAX_RECIPES];
   lv_obj_t *recipe_grid, *dose, *yield, *grind, *time;
   lv_obj_t *adjust, *no_bean;
@@ -69,13 +70,18 @@ static void create_coffee_card(lv_obj_t *parent) {
   r.steam = value_tile(tiles, "STEAM", &font_sg_semibold_30, 12);
   r.last_shot = value_tile(tiles, "LAST SHOT", &font_sg_semibold_30, 12);
   r.today = value_tile(tiles, "TODAY", &font_sg_semibold_30, 12);
+  r.zone = value_tile(tiles, "TARGET", &font_sg_semibold_30, 12); // only without Open Beans
+  shot_target_t zone = shot_target_for(0);
+  lv_label_set_text_fmt(r.zone, "%d\xE2\x80\x93%d s", zone.min, zone.max);
   lv_obj_set_flex_grow(lv_obj_get_parent(r.steam), 1);
   lv_obj_set_flex_grow(lv_obj_get_parent(r.last_shot), 1);
   lv_obj_set_flex_grow(lv_obj_get_parent(r.today), 1);
+  lv_obj_set_flex_grow(lv_obj_get_parent(r.zone), 1);
 }
 
 static void create_bean_card(lv_obj_t *parent) {
   lv_obj_t *card = ui_card(parent, UI_COLOR_CARD, 20, 18);
+  r.bean_card = card;
   lv_obj_set_size(card, 300, LV_PCT(100));
   ui_flex(card, LV_FLEX_FLOW_COLUMN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 12);
 
@@ -207,6 +213,10 @@ static void update_coffee(const ui_model_t *m) {
 }
 
 static void update_bean(const ui_model_t *m) {
+  // without Open Beans the coffee card takes the whole width, with the default zone
+  ui_hide(r.bean_card, !m->open_beans);
+  ui_hide(lv_obj_get_parent(r.zone), m->open_beans);
+  if (!m->open_beans) return;
   const ui_bean_t *b = &m->bean;
   bool has = m->has_bean && b->recipe_count > 0;
   ui_hide(r.no_bean, has);

@@ -17,7 +17,16 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "open_beans.h" // open_beans_enabled
 #include "secrets.h"
+
+// An empty OPEN_BEANS_URL runs the display without Open Beans
+#ifndef OPEN_BEANS_URL
+#define OPEN_BEANS_URL ""
+#endif
+#ifndef OPEN_BEANS_TOKEN
+#define OPEN_BEANS_TOKEN ""
+#endif
 
 static const char *TAG = "open_beans_scan";
 
@@ -364,6 +373,10 @@ static uint32_t start(job_t *job) {
 }
 
 uint32_t open_beans_scan(uint8_t *jpeg, size_t size, open_beans_scanned_cb_t done) {
+  if (!open_beans_enabled()) {
+    free(jpeg);
+    return 0;
+  }
   setup();
   photo_t *photo = calloc(1, sizeof(*photo));
   job_t *job = calloc(1, sizeof(*job));
@@ -385,6 +398,7 @@ uint32_t open_beans_scan(uint8_t *jpeg, size_t size, open_beans_scanned_cb_t don
 }
 
 uint32_t open_beans_add(const open_beans_found_t *found, open_beans_added_cb_t done) {
+  if (!open_beans_enabled()) return 0;
   setup();
   job_t *job = calloc(1, sizeof(*job));
   if (!job) return 0;
@@ -399,10 +413,11 @@ uint32_t open_beans_add(const open_beans_found_t *found, open_beans_added_cb_t d
 }
 
 void open_beans_scan_describe(char *text, size_t size) {
-  snprintf(text, size, "Open Beans scan: %s\n", last);
+  snprintf(text, size, "Open Beans scan: %s\n", open_beans_enabled() ? last : "not set up");
 }
 
 void open_beans_scan_cancel(void) {
+  if (!open_beans_enabled()) return; // no worker to stop, and none to start
   setup();
   xSemaphoreTake(lock, portMAX_DELAY);
   current = 0;

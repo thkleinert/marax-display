@@ -122,8 +122,9 @@ void ui_show_brewing(const ui_model_t *m) {
   const ui_recipe_t *rec = ui_current_recipe(m);
   ui_hide(b.no_bean, rec != NULL);
   // a picked bean without recipes still times against the default zone
-  lv_label_set_text(b.no_bean, m->has_bean ? "No recipe for this bean, the zone is 25\xE2\x80\x93" "35 s."
-                                           : "No bean picked, the zone is 25\xE2\x80\x93" "35 s.");
+  lv_label_set_text(b.no_bean, !m->open_beans ? "The target zone is 25\xE2\x80\x93" "35 s."
+                               : m->has_bean  ? "No recipe for this bean, the zone is 25\xE2\x80\x93" "35 s."
+                                              : "No bean picked, the zone is 25\xE2\x80\x93" "35 s.");
   ui_hide(b.amounts, rec == NULL);
   ui_hide(b.details, rec == NULL);
   if (m->has_bean) {
