@@ -1,4 +1,5 @@
-// web page served at http://marax-display.local, polls /api/status every second and /api/history every 10 s while visible
+// web page served at http://marax-display.local, polls /api/status every second and /api/history every 10 s while visible;
+// the Beans section lists /api/beans and, for the beans stored on the display, adds, renames and deletes them
 const char WEB_PAGE[] = R"html(<!doctype html>
 <html lang="en">
 <head>
@@ -55,7 +56,14 @@ svg text { fill: var(--muted); font-size: 10px; }
 details summary { cursor: pointer; color: var(--muted); font-size: 14px; }
 form { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; align-items: center; }
 #settings .label { margin-top: 14px; }
-#password { width: 100%; margin-top: 12px; }
+.pw { width: 100%; margin-top: 12px; }
+.bag { border-top: 1px solid var(--line); padding: 10px 0; }
+.bag .row { gap: 8px; align-items: center; }
+.bag .row > span { flex: 1; min-width: 0; }
+.tag { color: var(--ready); font-size: 13px; font-weight: 600; }
+button.small { background: none; color: var(--accent); padding: 2px 8px; font-size: 13px; }
+select { font: inherit; padding: 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); flex: 1 0 100%; }
+#recipeForm input:not([name=name]) { flex: 1 1 60px; }
 input, button {
   font: inherit; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line);
   background: var(--bg); color: var(--text); min-width: 0; flex: 1;
@@ -99,7 +107,7 @@ footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 2
   <div class="card">
     <details id="settings">
       <summary>Settings</summary>
-      <input id="password" type="password" placeholder="OTA password" autocomplete="current-password">
+      <input class="pw" type="password" placeholder="OTA password" autocomplete="current-password">
       <div class="label">Ready between (°C)</div>
       <form data-path="/api/brew-range">
         <input name="min" type="number" inputmode="numeric" required> – <input name="max" type="number" inputmode="numeric" required>
@@ -112,6 +120,30 @@ footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 2
         <button>Save</button>
       </form>
       <div class="sub"></div>
+    </details>
+  </div>
+
+  <div class="card">
+    <details id="beans">
+      <summary>Beans</summary>
+      <input class="pw" type="password" placeholder="OTA password" autocomplete="current-password">
+      <div class="sub" id="beansNote"></div>
+      <div id="bags"></div>
+      <div class="sub" id="beansMsg"></div>
+      <div id="beanForms">
+        <div class="label" id="bagTitle">Add a bag</div>
+        <form id="bagForm" data-path="/api/beans">
+          <input type="hidden" name="id"><input name="roaster" placeholder="Roaster"><input name="name" placeholder="Bean" required>
+          <button>Save</button>
+        </form>
+        <div class="label" id="recipeTitle">Add a recipe</div>
+        <form id="recipeForm" data-path="/api/recipes">
+          <input type="hidden" name="id"><select name="bean"></select><input name="name" placeholder="Recipe" required>
+          <input name="dose" type="number" step="any" placeholder="In g" required><input name="yield" type="number" step="any" placeholder="Out g" required>
+          <input name="grind" type="number" step="any" placeholder="Grind" required><input name="time" type="number" step="1" placeholder="Time s" required>
+          <button>Save</button>
+        </form>
+      </div>
     </details>
   </div>
 
@@ -220,13 +252,75 @@ function prefillSettings() {
   const values = [last.brewTempMin, last.brewTempMax, last.shotCount];
   document.querySelectorAll('#settings form input').forEach((input, i) => { if (!input.value) input.value = values[i]; });
 }
+// the password fields share what's typed into either
+const pws = document.querySelectorAll('.pw');
+pws.forEach(p => p.addEventListener('input', () => pws.forEach(q => q.value = p.value)));
+async function post(path, body) {
+  body.set('password', pws[0].value);
+  const response = await fetch(path, { method: 'POST', body });
+  return [response.ok, await response.text()];
+}
 document.querySelectorAll('#settings form').forEach(form => form.addEventListener('submit', async e => {
   e.preventDefault();
-  const body = new URLSearchParams(new FormData(form));
-  body.set('password', $('password').value);
-  const response = await fetch(form.dataset.path, { method: 'POST', body });
-  form.nextElementSibling.textContent = await response.text();
-  if (response.ok) { pollStatus(); pollHistory(); }
+  const [ok, text] = await post(form.dataset.path, new URLSearchParams(new FormData(form)));
+  form.nextElementSibling.textContent = text;
+  if (ok) { pollStatus(); pollHistory(); }
+}));
+
+// beans: everyone can pick; adding, renaming and deleting only the beans stored on the display
+const esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
+let beans = null;
+async function loadBeans() {
+  try { beans = await (await fetch('/api/beans')).json(); } catch (e) { return; }
+  const local = beans.source === 'local', p = beans.picked;
+  $('beanForms').classList.toggle('hidden', !local);
+  $('beansNote').textContent = local
+    ? `Stored on the display: up to ${beans.limits.bags} bags with ${beans.limits.recipes} recipes each.`
+    : 'From Open Beans: add and change them there.';
+  const button = (act, text, b, r) => `<button class="small" data-act="${act}" data-bean="${b}" data-recipe="${r || ''}">${text}</button>`;
+  $('bags').innerHTML = beans.beans.map(b => `<div class="bag">
+    <div class="row"><span><b>${esc(b.name)}</b> <span class="sub">${esc(b.roaster)}</span></span>${p.bean === b.id ? '' : button('use', 'Use', b.id)}
+      ${local ? button('bag', 'Rename', b.id) + button('del', 'Delete', b.id) : ''}</div>
+    ${b.recipes.map(r => `<div class="row"><span>${esc(r.name)} <span class="sub">${r.dose} → ${r.yield} g · grind ${r.grind} · ${r.time} s</span></span>
+      ${p.bean === b.id && p.recipe === r.id ? '<span class="tag">in use</span>' : button('use', 'Use', b.id, r.id)}
+      ${local ? button('recipe', 'Edit', b.id, r.id) + button('delr', 'Delete', b.id, r.id) : ''}</div>`).join('')}
+    ${local && b.recipes.length < beans.limits.recipes ? button('add', 'Add recipe', b.id) : ''}</div>`).join('') || '<p class="sub">No bags yet.</p>';
+  $('recipeForm').elements.bean.innerHTML = beans.beans.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
+}
+$('beans').addEventListener('toggle', () => { if ($('beans').open) loadBeans(); });
+// a hidden field keeps its value through reset()
+const clear = form => { form.reset(); form.elements.id.value = ''; };
+function fill(form, title, text, values) {
+  clear(form);
+  Object.entries(values).forEach(([k, v]) => form.elements[k].value = v);
+  $(title).textContent = text;
+  form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+$('bags').addEventListener('click', async e => {
+  const d = e.target.dataset, bag = beans.beans.find(b => b.id == d.bean);
+  const recipe = bag && bag.recipes.find(r => r.id == d.recipe);
+  const body = new URLSearchParams();
+  let path;
+  if (d.act === 'use') { path = '/api/beans/pick'; body.set('bean', d.bean); if (d.recipe) body.set('recipe', d.recipe); }
+  else if (d.act === 'del' && confirm(`Delete ${bag.name} and its recipes?`)) { path = '/api/beans/delete'; body.set('id', d.bean); }
+  else if (d.act === 'delr' && confirm(`Delete the recipe ${recipe.name}?`)) { path = '/api/recipes/delete'; body.set('id', d.recipe); }
+  else if (d.act === 'bag') fill($('bagForm'), 'bagTitle', 'Rename ' + bag.name, { id: bag.id, roaster: bag.roaster, name: bag.name });
+  else if (d.act === 'add') fill($('recipeForm'), 'recipeTitle', 'Add a recipe', { bean: bag.id });
+  else if (d.act === 'recipe') fill($('recipeForm'), 'recipeTitle', 'Edit ' + recipe.name, { ...recipe, bean: bag.id });
+  if (!path) return;
+  const [ok, text] = await post(path, body);
+  $('beansMsg').textContent = text;
+  if (ok) loadBeans();
+});
+['bagForm', 'recipeForm'].forEach(id => $(id).addEventListener('submit', async e => {
+  e.preventDefault();
+  const form = $(id), [ok, text] = await post(form.dataset.path, new URLSearchParams(new FormData(form)));
+  $('beansMsg').textContent = text;
+  if (!ok) return;
+  clear(form);
+  $('bagTitle').textContent = 'Add a bag';
+  $('recipeTitle').textContent = 'Add a recipe';
+  loadBeans();
 }));
 </script>
 </body>
