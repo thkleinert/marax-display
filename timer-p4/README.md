@@ -10,13 +10,56 @@ a shot. The screens follow the
 The ESP8266 version in [`../timer`](../timer) stays the working firmware until this one
 runs on the board.
 
+## The Screens
+
+<p align="center">
+  <img src="../docs/display/ready-photo.png" width="440" alt="Ready: coffee 93 °C in the brew range, steam, last shot and shots today; on the right the picked bean with its photo and the Espresso Double recipe" />&nbsp;
+  <img src="../docs/display/shot-slow.png" width="440" alt="Shot done: 33.1 s, 5.1 s slower than the 28 s recipe, with the last shots and a suggestion to grind one step coarser" />
+</p>
+
+**Ready** shows what the OLED did, the coffee temperature against the brew range, steam,
+the last shot and today's shots, and next to it the bean you're grinding, with its bag
+photo and the recipe's dose, yield, grind and time. **Shot done** judges the shot against
+the recipe's target time and, when it ran fast or slow, suggests a grind setting, saved
+back to Open Beans with one tap.
+
+<p align="center">
+  <img src="../docs/display/brewing.png" width="440" alt="Brewing: 21 s counting up, with the recipe's target zone on the bar" />&nbsp;
+  <img src="../docs/display/warmup.png" width="440" alt="Warm-up: time left from the learned warm-up time and the temperature curve so far" />
+</p>
+
+**Brewing** counts the shot up live against the recipe's target zone. **Warm-up** counts
+down from the warm-up time the timer has learned from earlier cold starts and draws the
+temperature curve so far.
+
+<p align="center">
+  <img src="../docs/display/picker-photos.png" width="440" alt="Bean picker: the open bags from Open Beans with their photos, the picked one marked" />&nbsp;
+  <img src="../docs/display/editor-changed.png" width="440" alt="Recipe editor: dose, yield, grind and time with steppers and Save" />
+</p>
+
+**Which bean are you grinding?** lists the open bags from Open Beans. Tap one, and Ready
+shows its recipes. **Adjust recipe** changes dose, yield, grind and time in the steps
+the recipe's template allows, and saves them to Open Beans.
+
+<p align="center">
+  <img src="../docs/display/settling.png" width="440" alt="Settling: coffee 98 °C above the brew range" />&nbsp;
+  <img src="../docs/display/screensaver.png" width="440" alt="Screensaver: a glowing coffee bean, the clock, the last shot and today's count" />
+</p>
+
+Out of the brew range, after a shot or steaming, the screen shows only the temperature
+on its way back. After 15 minutes without the pump or a tap, the screensaver dims the display; after
+10 minutes without data from the machine, it goes dark.
+
+The pictures come from the simulator ([below](#see-the-screens-without-the-board)), with
+drawn stand-ins for the bag photos.
+
 ## Status
 
 - [x] All screens in LVGL 9, rendered on a PC: Ready, warm-up, out of the brew range,
       brewing, shot done, bean picker, recipe editor, screensaver
-- [ ] Board bring-up: display, touch, WiFi through the C6 and updates over WiFi are
-      running on the board; machine serial and reed switch are read and shown on the
-      status page
+- [x] Board bring-up: display, touch, WiFi through the C6 and updates over WiFi run on the
+      board; the machine's serial line and the reed switch are read on the real machine
+- [ ] A real shot timed and counted on the display (the flush and warm-up are, so far)
 - [x] Machine and warm-up logic from `../timer` (`main/timer_logic.cpp`): status, warm-up
       with its curve, shot detection and counter, screensaver, display off, and the
       timer's web page at `http://marax-display.local/` with the same API
@@ -156,6 +199,13 @@ make -C sim -j4        # downloads LVGL once, builds, writes sim/out/*.png
 Needs a C compiler, make, curl and tar; no display, SDL or Arduino. The sample data
 lives in [`../sim/main.c`](../sim/main.c), which also taps the touch screen where a
 scene needs it, such as the editor after a few presses of +.
+
+The pictures above are these, put into a drawing of the display (needs Pillow):
+
+```bash
+python3 tools/bezel.py sim/out docs/display ready-photo shot-slow brewing warmup \
+  picker-photos editor-changed settling screensaver
+```
 
 Taps don't change screens on their own: the UI reports where a tap asks to go
 (`ui_set_nav_cb`), a picked bean (`ui_set_bean_cb`), an edited recipe (`ui_set_save_cb`)

@@ -162,28 +162,63 @@ static ui_model_t ready_model(void) {
 }
 
 /** A square RGB565 stand-in for a bag photo, 240 px like the display's thumbnails: a
- * bag-shaped dark block with a light label, so the cover crop and the corners show. */
-static const lv_image_dsc_t *test_photo(void) {
-  enum { SIZE = 240 };
-  static uint16_t pixels[SIZE * SIZE];
-  static lv_image_dsc_t dsc;
-  if (dsc.data) return &dsc;
+ * bag in the given colour on a light table, with a folded top, a label and a valve, so
+ * the cover crop and the corners show. Each colour is drawn once. */
+static const lv_image_dsc_t *test_photo(uint32_t color) {
+  enum { SIZE = 240, MAX = 8 };
+  static uint16_t pixels[MAX][SIZE * SIZE];
+  static lv_image_dsc_t dscs[MAX];
+  static uint32_t colors[MAX];
+  static int count;
+  for (int i = 0; i < count; i++) {
+    if (colors[i] == color) return &dscs[i];
+  }
+  if (count == MAX) return &dscs[0];
+  int n = count++;
+  colors[n] = color;
+  int br = (color >> 16) & 0xFF, bg = (color >> 8) & 0xFF, bb = color & 0xFF;
   for (int y = 0; y < SIZE; y++) {
     for (int x = 0; x < SIZE; x++) {
-      bool bag = x > 50 && x < 190 && y > 20;
-      bool label = bag && x > 75 && x < 165 && y > 110 && y < 180;
-      uint8_t r = label ? 235 : bag ? 60 : 200, g = label ? 220 : bag ? 40 : 190, b = label ? 190 : bag ? 30 : 175;
-      pixels[y * SIZE + x] = (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+      // the table: warm and light, a little darker towards the bottom
+      int r = 226 - y / 12, g = 219 - y / 12, b = 206 - y / 12;
+      bool bag = x >= 58 && x < 182 && y >= 26 && y < 232;
+      if (bag) {
+        // lit from the left: lighter on the left edge, darker on the right
+        int shade = 18 - (x - 58) * 36 / 124;
+        bool fold = y < 52;
+        bool label = x >= 78 && x < 162 && y >= 104 && y < 188;
+        bool valve = (x - 120) * (x - 120) + (y - 78) * (y - 78) < 64;
+        if (label) {
+          bool line1 = x >= 90 && x < 150 && y >= 122 && y < 132;
+          bool line2 = x >= 98 && x < 142 && y >= 142 && y < 148;
+          bool line3 = x >= 104 && x < 136 && y >= 160 && y < 165;
+          r = 240, g = 234, b = 220;
+          if (line1) r = g = b = 60;
+          if (line2 || line3) r = br, g = bg, b = bb;
+        } else if (valve) {
+          r = br * 6 / 10, g = bg * 6 / 10, b = bb * 6 / 10;
+        } else {
+          int k = fold ? 75 : 100;
+          r = br * k / 100 + shade, g = bg * k / 100 + shade, b = bb * k / 100 + shade;
+        }
+      } else if (x >= 182 && x < 196 && y >= 40 && y < 232) {
+        r -= 30, g -= 30, b -= 30; // the bag's shadow
+      }
+      r = r < 0 ? 0 : r > 255 ? 255 : r;
+      g = g < 0 ? 0 : g > 255 ? 255 : g;
+      b = b < 0 ? 0 : b > 255 ? 255 : b;
+      pixels[n][y * SIZE + x] = (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
     }
   }
-  dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-  dsc.header.cf = LV_COLOR_FORMAT_RGB565;
-  dsc.header.w = SIZE;
-  dsc.header.h = SIZE;
-  dsc.header.stride = SIZE * 2;
-  dsc.data_size = sizeof(pixels);
-  dsc.data = (const uint8_t *)pixels;
-  return &dsc;
+  lv_image_dsc_t *dsc = &dscs[n];
+  dsc->header.magic = LV_IMAGE_HEADER_MAGIC;
+  dsc->header.cf = LV_COLOR_FORMAT_RGB565;
+  dsc->header.w = SIZE;
+  dsc->header.h = SIZE;
+  dsc->header.stride = SIZE * 2;
+  dsc->data_size = sizeof(pixels[n]);
+  dsc->data = (const uint8_t *)pixels[n];
+  return dsc;
 }
 
 int main(int argc, char **argv) {
@@ -346,14 +381,14 @@ int main(int argc, char **argv) {
   render();
   failed |= write_png(out, "picker-empty");
 
-  // bag photos once loaded: a stand-in square photo on two bags and the Ready screen
-  beans[0].photo = test_photo();
-  beans[1].photo = test_photo();
+  // bag photos once loaded: a stand-in photo on three bags and the Ready screen; the
+  // fourth has none, as when its photo failed
+  for (int i = 0; i < 3; i++) beans[i].photo = test_photo(beans[i].bag_color);
   ui_show_picker(beans, 4, 1, "Synced just now");
   render();
   failed |= write_png(out, "picker-photos");
   m = ready_model();
-  m.bean.photo = test_photo();
+  m.bean.photo = test_photo(m.bean.bag_color);
   ui_show_ready(&m);
   render();
   failed |= write_png(out, "ready-photo");

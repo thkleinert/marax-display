@@ -27,6 +27,19 @@ and takes firmware updates. No cloud, no database, no app.
 
 ---
 
+> [!NOTE]
+> **Next: a 4.3" touch display.** The [`esp32-p4-display`](timer-p4/README.md) version runs
+> the same timer on an 800×480 ESP32-P4 display and adds the bean you're grinding, with
+> its recipes and bag photos from [Open Beans](https://github.com/thkleinert/open-beans),
+> and grind suggestions after each shot.
+
+<p align="center">
+  <img src="docs/display/ready-photo.png" width="420" alt="The 4.3 inch display's Ready screen: coffee 93 °C, steam, last shot, and the picked bean with its recipe" />&nbsp;
+  <img src="docs/display/shot-slow.png" width="420" alt="The 4.3 inch display after a slow shot, suggesting a coarser grind" />
+</p>
+
+---
+
 ## Contents
 
 - [Feature Tour](#feature-tour)
