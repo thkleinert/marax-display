@@ -10,7 +10,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 HOST=${1:-marax-display.local}
-BIN=timer-p4/build/maraxcode-p4.bin
+BIN=timer-p4/build/marax-display.bin
 PASSWORD=$(sed -n 's/^#define OTA_PASSWORD "\(.*\)"/\1/p' timer-p4/secrets.h)
 [ -f "$BIN" ] || { echo "No build at $BIN, run idf.py build in timer-p4/ first." >&2; exit 1; }
 [ -n "$PASSWORD" ] || { echo "No OTA_PASSWORD in timer-p4/secrets.h." >&2; exit 1; }

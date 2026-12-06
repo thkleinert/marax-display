@@ -1,4 +1,4 @@
-# maraXcode Firmware
+# MaraX Display Firmware
 
 The firmware for the Guition JC4880P443C, on ESP-IDF 6.1 and LVGL 9. What it does,
 the wiring, building and flashing are in the [main README](../README.md); this page has
@@ -22,8 +22,9 @@ Of the three buttons on the side, only the right one of the pair reaches the P4 
 GPIO35): a press steps the brightness through 100, 60 and 30 %, or wakes a dimmed or dark
 display. The left one of the pair resets the board; the one on the camera side is the
 battery charger's power key. The camera is an OV02C10 (id 0x5602 at I2C 0x36) on MIPI-CSI, 2 lanes RAW10,
-running on its own 24 MHz oscillator. Espressif's camera driver doesn't support it, so
-`main/camera.c` sets it up itself with the vendor's register table: `GET /camera.jpg`
+running on its own 24 MHz oscillator. Espressif's released camera driver doesn't support it, so
+`main/camera.c` sets it up itself with the register table from an unreleased version of
+Espressif's `esp_cam_sensor`: `GET /camera.jpg`
 (with the `X-OTA-Password` header) powers it up, exposes in software, takes one
 1920×1080 still through the ISP and the JPEG encoder and stops it again; `/diag` shows the
 last capture. Without Open Beans the camera task isn't started and `/camera.jpg` isn't

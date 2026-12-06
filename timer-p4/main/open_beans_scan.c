@@ -295,7 +295,7 @@ static bool append(size_t *used, const char *format, ...) {
 
 static void run_add(job_t *job) {
   char boundary[40], type[80], tail[64], message[160] = "";
-  snprintf(boundary, sizeof(boundary), "maraxcode-%08lx%08lx", (unsigned long)esp_random(), (unsigned long)esp_random());
+  snprintf(boundary, sizeof(boundary), "marax-display-%08lx%08lx", (unsigned long)esp_random(), (unsigned long)esp_random());
   snprintf(type, sizeof(type), "multipart/form-data; boundary=%s", boundary);
   // the fields come from Open Beans' own answer, without line breaks or the boundary
   const char *field = "--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n";

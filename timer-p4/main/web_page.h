@@ -115,7 +115,7 @@ footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 2
     </details>
   </div>
 
-  <footer id="footer">maraXcode</footer>
+  <footer id="footer">MaraX Display</footer>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -140,7 +140,7 @@ function render(s) {
   $('count').textContent = s.shotCount.toLocaleString('en');
   $('session').textContent = s.shotsSinceStart + ' since switching on';
   $('mode').textContent = { C: 'coffee priority', V: 'steam priority' }[s.mode] || '';
-  $('footer').textContent = 'maraXcode · up ' + clock(Math.floor(s.uptime / 60)).replace(':', 'h ') + 'm';
+  $('footer').textContent = 'MaraX Display · up ' + clock(Math.floor(s.uptime / 60)).replace(':', 'h ') + 'm';
 
   $('brew').classList.toggle('hidden', !s.pumpRunning);
   if (s.pumpRunning) {
