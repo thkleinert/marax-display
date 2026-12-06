@@ -52,7 +52,7 @@ wire goes to a column and works in either row; the firmware listens on both
 | 1–2 | 3V3 / 5V | nothing |
 | 3 | GND / GND | machine GND, the divider's 2 kΩ, the reed switch's other side |
 | 4 | GPIO52 / GPIO33 | machine TX through a 1 kΩ / 2 kΩ divider (the Gicar board is a 5 V system) |
-| 5 | GPIO51 / GPIO31 | machine RX (3.3 V is enough for it) |
+| 5 | GPIO51 / GPIO31 | optional, usually left free: machine RX (3.3 V is enough for it), only if reliably identified ([why](../README.md#connecting-to-the-machine)) |
 | 6 | GPIO50 / GPIO30 | reed switch |
 
 ```

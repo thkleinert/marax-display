@@ -153,7 +153,7 @@ packs.
 | 1 | USB-C power supply, 5 V, at least 2 A, and a USB-C cable | power | into the display's USB-C port | 10 |
 | 1 | Reed switch, **normally open** | pump detection | glued to the pump's housing. The firmware expects normally open: GPIO50 has the internal pull-up, and a closed switch (low) means the pump runs. A normally-closed one would read as a pump that never stops. | 1 |
 | 1 + 1 | 1 kΩ and 2 kΩ resistor, ¼ W | the divider on the machine's TX line | | 1 |
-| ~10 | Dupont jumper wires, female–female | machine and reed switch to the display | | 3 |
+| ~15 | Dupont jumper wires, female–female | machine and reed switch to the display, and six for measuring the machine's pins | | 3 |
 | 1 | Male pin header strip, 2.54 mm | joining two female ends, or building the [divider into the cable](#building-the-divider-into-the-cable) | single pins snap off the strip | 1 |
 | 1 set | Heat shrink tubing, 2:1: 4.8 mm and 12.7 mm | 4.8 mm over each joint, 12.7 mm as an outer tube over the whole joint | | 5 |
 
@@ -183,7 +183,7 @@ end above the two USB-C ports; the odd pins form the row towards the middle of t
 | 5 | GND | machine GND and the divider's 2 kΩ |
 | 6 | GND | the reed switch's other side (or join it to the machine's GND wire instead) |
 | 7 | GPIO52 | machine TX, through the 1 kΩ / 2 kΩ divider |
-| 9 | GPIO51 | optional: machine RX (3.3 V is enough for it), only once identified |
+| 9 | GPIO51 | optional, usually left free: machine RX (3.3 V is enough for it), only if reliably identified |
 | 11 | GPIO50 | reed switch (internal pull-up, closed pulls it to GND) |
 
 The machine's controller is a 5 V system, so its TX goes through a divider to about
@@ -210,8 +210,10 @@ bottom plate. It runs at 9600 baud.
 Only GND and the machine's TX are needed: the machine sends its status about once a
 second by itself. The machine's RX is optional. The display uses it only to send XON
 after 5 s without data, asking the machine to start sending again; without it, a machine
-that has gone quiet stays quiet until it starts again by itself. Leave RX unconnected
-unless you have positively identified it.
+that has gone quiet stays quiet until it starts again by itself. A voltmeter can't tell
+RX apart from a supply pin: an idle RX input on a 5 V controller usually sits at a steady
+5 V too. So leave RX unconnected unless you have a reliable identification, such as a
+pinout confirmed for your exact controller version; the display works without it.
 
 **The pinout isn't settled.** The sources disagree, and the Mara X V1 and V2 may differ:
 
@@ -219,7 +221,10 @@ unless you have positively identified it.
   RX, pin 4 its TX; swap them if it doesn't work.
 - A [Home Barista report](https://www.home-barista.com/repairs/lelit-mara-x-esp32-monitor-mod-tx-signal-too-weak-0-0-5v-instead-0-5v-t103616.html)
   measured pin 3 as TX and pin 4 as GND. As its title says, TX there swung only
-  0–0.5 V instead of 0–5 V, so a weak signal on your machine has been seen before.
+  0–0.5 V instead of 0–5 V, so a weak TX has been seen on that machine. Through the
+  1 kΩ / 2 kΩ divider, 0–0.5 V becomes about 0–0.33 V, which the display can't read. If
+  TX barely moves when you measure, check the "Machine serial" section of `/diag`: it
+  shows the level changes and the valid and damaged lines received on each pin.
 - A [Home Assistant thread](https://community.home-assistant.io/t/home-assistant-integration-for-lelit-marax-with-esphome/530847)
   says the older pinouts don't match the V2 unit; its poster measured a V2, counting from
   the wall side, as pin 3 TX and pin 4 GND, which agrees with the Home Barista report.
@@ -231,16 +236,19 @@ anything:
 
 1. Unplug the machine from the mains, then take off the bottom plate.
 2. Push a female Dupont lead onto each of the six pins, label them 1–6, route them out
-   of the machine and put the bottom plate back on.
-3. Plug it in, switch it on, and measure at the free ends of the leads (DC volts). Never
-   probe inside the open machine while it is plugged in.
-   - GND is the pin against which the others show steady voltages, e.g. 5 V or 12 V on
-     the supply pin. Continuity to the chassis may help, but the control unit's ground
+   of the machine and put the bottom plate back on. Don't trap the leads under the plate
+   or its feet, and keep their free ends apart: two ends touching can short a supply.
+3. Plug it in, switch it on, and measure at the free ends of the leads (DC volts),
+   touching one lead end at a time. Never probe inside the open machine while it is plugged in.
+   - GND: put the black probe on a candidate pin. It is GND when no other pin reads
+     negative against it, the supply pins read a steady ~5 V or ~12 V, and TX
+     fluctuates. Continuity to the chassis may help, but the control unit's ground
      needn't be tied to it: if nothing beeps against the chassis, don't guess. Check that
      what you find matches the sources above.
    - TX is the pin whose voltage keeps fluctuating against GND, as the machine sends a
      line about once a second.
-   - A pin that sits at a steady 5 V or 12 V is a supply: never connect it to the display.
+   - A pin that sits at a steady 5 V or 12 V is a supply, or possibly RX: never connect
+     it to the display.
 4. Unplug the machine again before changing anything.
 
 The Mara X is a mains appliance with a boiler: opening it and connecting anything to it
@@ -249,9 +257,9 @@ is at your own risk.
 ### The Reed Switch
 
 Glue the reed switch onto the housing of the vibration pump, so the pump's magnetic field
-closes it while it runs. One end goes to JP1 pin 11 (GPIO50), the other to GND: JP1 pin
-6, or join it to the machine's GND wire at the machine end, so the cable needs only
-four wires (GND, TX, RX, reed; three without RX). Check on
+closes it while it runs. One end goes to JP1 pin 11 (GPIO50), the other to GND: join it
+to the machine's GND wire at the machine end, so the cable needs three wires (GND, TX,
+reed), four with RX; or run it as a separate wire to JP1 pin 6. Check on
 `http://marax-display.local/diag` that it closes with the pump and opens again after;
 move it along the housing if it doesn't.
 
