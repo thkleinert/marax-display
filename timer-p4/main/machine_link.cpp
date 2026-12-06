@@ -24,7 +24,10 @@ static const int REED[ROWS] = {50, 30};         // column 6: reed switch
 #define REQUEST_AFTER_US (5 * 1000000LL)  // no data for this long: send XON again, like the ESP8266
 #define FLIP_AFTER_US (10 * 1000000LL)    // no valid line for this long: try the other polarity
 #define FRESH_US (5 * 1000000LL)          // how long a reading counts as current
-#define REED_STABLE_US (50 * 1000LL)      // the switch must stay put this long to count as a change
+// The vibratory pump's magnet makes the reed switch flutter at 50 Hz while it runs, so a
+// closure counts for this long after the switch last closed; an interrupt catches every
+// closing edge, however short. The timer logic adds its own 500 ms before the pump stops.
+#define REED_HOLD_US (100 * 1000LL)
 
 struct Row {
   unsigned long bytes, valid, invalid;
@@ -44,6 +47,17 @@ static uint32_t readings; // valid lines so far
 static bool inverted;           // the V2 sends inverted, the V1 (with the ESP8266 timer) doesn't
 static unsigned long flips;
 static volatile unsigned long edges[ROWS]; // level changes on the machine TX pins, for the status page
+
+static volatile int64_t reed_closed_at[ROWS] = {-1, -1}; // esp_timer µs of the last closing edge
+static volatile unsigned long reed_edges[ROWS];
+
+static void IRAM_ATTR reed_edge(void *arg) {
+  int r = (int)(intptr_t)arg;
+  portENTER_CRITICAL_ISR(&lock);
+  reed_edges[r] = reed_edges[r] + 1;
+  if (gpio_get_level((gpio_num_t)REED[r]) == 0) reed_closed_at[r] = esp_timer_get_time();
+  portEXIT_CRITICAL_ISR(&lock);
+}
 
 static void IRAM_ATTR count_edge(void *arg) {
   int r = (int)(intptr_t)arg;
@@ -82,17 +96,13 @@ static void got_line(int r, const char *line) {
 }
 
 static void poll_reed(int64_t now) {
-  static bool raw[ROWS];
-  static int64_t raw_since[ROWS];
   for (int r = 0; r < ROWS; r++) {
-    bool closed = gpio_get_level((gpio_num_t)REED[r]) == 0;
-    if (closed != raw[r]) {
-      raw[r] = closed;
-      raw_since[r] = now;
-    }
+    bool level_closed = gpio_get_level((gpio_num_t)REED[r]) == 0;
     portENTER_CRITICAL(&lock);
+    if (level_closed) reed_closed_at[r] = now;
+    bool closed = reed_closed_at[r] >= 0 && now - reed_closed_at[r] < REED_HOLD_US;
     Row &row = rows[r];
-    if (row.reed_closed != closed && now - raw_since[r] >= REED_STABLE_US) {
+    if (row.reed_closed != closed) {
       if (closed) {
         row.reed_closures++;
       } else {
@@ -181,6 +191,9 @@ void machine_start(void) {
   for (int r = 0; r < ROWS; r++) {
     gpio_set_intr_type((gpio_num_t)FROM_MACHINE[r], GPIO_INTR_ANYEDGE);
     gpio_isr_handler_add((gpio_num_t)FROM_MACHINE[r], count_edge, (void *)(intptr_t)r);
+    gpio_set_intr_type((gpio_num_t)REED[r], GPIO_INTR_ANYEDGE);
+    gpio_isr_handler_add((gpio_num_t)REED[r], reed_edge, (void *)(intptr_t)r);
+    gpio_intr_enable((gpio_num_t)REED[r]);
     gpio_intr_enable((gpio_num_t)FROM_MACHINE[r]);
   }
   xTaskCreate(machine_task, "machine", 4096, NULL, 5, NULL);
@@ -242,8 +255,8 @@ void machine_describe(char *text, size_t size) {
   }
   ADD("\nReed switch (JP1 column 6)\n");
   for (int r = 0; r < ROWS; r++) {
-    ADD("  %s (GPIO%d): %s, closed %lu times, last run %.1f s\n", ROW_NAMES[r], REED[r],
-        copy[r].reed_closed ? "CLOSED" : "open", copy[r].reed_closures, copy[r].last_run_ms / 1000.0);
+    ADD("  %s (GPIO%d): %s, closed %lu times, last run %.1f s, %lu edges\n", ROW_NAMES[r], REED[r],
+        copy[r].reed_closed ? "CLOSED" : "open", copy[r].reed_closures, copy[r].last_run_ms / 1000.0, reed_edges[r]);
   }
 #undef ADD
 }
