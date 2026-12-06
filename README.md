@@ -222,9 +222,10 @@ pinout confirmed for your exact controller version; the display works without it
 - A [Home Barista report](https://www.home-barista.com/repairs/lelit-mara-x-esp32-monitor-mod-tx-signal-too-weak-0-0-5v-instead-0-5v-t103616.html)
   measured pin 3 as TX and pin 4 as GND. As its title says, TX there swung only
   0–0.5 V instead of 0–5 V, so a weak TX has been seen on that machine. Through the
-  1 kΩ / 2 kΩ divider, 0–0.5 V becomes about 0–0.33 V, which the display can't read. If
-  TX barely moves when you measure, check the "Machine serial" section of `/diag`: it
-  shows the level changes and the valid and damaged lines received on each pin.
+  1 kΩ / 2 kΩ divider, 0–0.5 V becomes about 0–0.33 V, which the display can't read. But a
+  V2 sends inverted, so its TX idles near 0 V and a multimeter shows only a small wobble
+  on a healthy line too. Let `/diag` decide: its "Machine serial" section shows the level
+  changes and the valid and damaged lines received on each pin; valid lines mean it works.
 - A [Home Assistant thread](https://community.home-assistant.io/t/home-assistant-integration-for-lelit-marax-with-esphome/530847)
   says the older pinouts don't match the V2 unit; its poster measured a V2, counting from
   the wall side, as pin 3 TX and pin 4 GND, which agrees with the Home Barista report.
@@ -241,7 +242,7 @@ anything:
 3. Plug it in, switch it on, and measure at the free ends of the leads (DC volts),
    touching one lead end at a time. Never probe inside the open machine while it is
    plugged in.
-   - GND: put the black probe on a candidate pin. It is GND when no other pin reads
+   - GND: put the black probe on a candidate lead's free end. It is GND when no other pin reads
      negative against it, the supply pins read a steady ~5 V or ~12 V, and TX
      fluctuates. Continuity to the chassis may help, but the control unit's ground
      needn't be tied to it: if nothing beeps against the chassis, don't guess. Check that
