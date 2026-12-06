@@ -1,5 +1,6 @@
 // Recipe editor: the current recipe's four values with − and + in the steps of its Open
-// Beans template, changed values marked with what they were.
+// Beans template (or the display's own steps for its stored beans), changed values
+// marked with what they were.
 
 #include <math.h>
 #include <stdio.h>
@@ -25,6 +26,7 @@ static struct {
   ui_recipe_t original, edited;
   ui_save_state_t state;
   bool saved; // the last save went through and nothing changed since
+  bool local; // saved on the display, not in Open Beans
 } ed;
 
 static ui_save_cb_t save_cb;
@@ -145,13 +147,18 @@ static void update(void) {
   lv_label_set_text(ed.save_text, busy ? "Saving\xE2\x80\xA6" : "Save");
   switch (ed.state) {
   case UI_SAVE_FAILED:
-    lv_label_set_text(ed.status, "Couldn't reach Open Beans. Your changes are still here, try again.");
+    lv_label_set_text(ed.status, ed.local ? "Couldn't save it on the display. Your changes are still here, try again."
+                                          : "Couldn't reach Open Beans. Your changes are still here, try again.");
     lv_obj_set_style_text_color(ed.status, lv_color_hex(UI_COLOR_HEAT), 0);
     break;
   default:
-    lv_label_set_text(ed.status, any        ? "Saves to the recipe in Open Beans"
-                                 : ed.saved ? "Saved to Open Beans"
-                                            : "Nothing changed yet");
+    if (ed.local) {
+      lv_label_set_text(ed.status, any ? "Saves the recipe on the display" : ed.saved ? "Saved" : "Nothing changed yet");
+    } else {
+      lv_label_set_text(ed.status, any        ? "Saves to the recipe in Open Beans"
+                                   : ed.saved ? "Saved to Open Beans"
+                                              : "Nothing changed yet");
+    }
     lv_obj_set_style_text_color(ed.status, lv_color_hex(UI_COLOR_MUTED), 0);
     break;
   }
@@ -279,7 +286,8 @@ void ui_editor_create(void) {
 void ui_show_editor(const ui_model_t *m) {
   const ui_recipe_t *rec = ui_current_recipe(m);
   if (!rec) return;
-  // a fresh start unless this recipe, unchanged in Open Beans, is already being edited;
+  ed.local = m->source == UI_BEANS_LOCAL;
+  // a fresh start unless this recipe, unchanged in its source, is already being edited;
   // after a save the model brings the saved values, which start over from there
   bool same = lv_screen_active() == ed.screen && same_recipe(&ed.original, rec);
   if (!same) {

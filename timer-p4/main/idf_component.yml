@@ -9,3 +9,5 @@ dependencies:
   espressif/esp_hosted: ~2.11
   espressif/mdns: ^1.8
   espressif/cjson: ^1
+  # the beans and recipes stored on the display, without Open Beans
+  joltwallet/littlefs: ^1.23

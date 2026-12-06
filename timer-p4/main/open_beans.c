@@ -28,6 +28,13 @@
 
 static const char *TAG = "open_beans";
 
+typedef struct {
+  bean_list_t bags;
+  char image_paths[UI_MAX_BEANS][128]; // the photo's path on the display API, "" without one
+  int64_t synced_us; // esp_timer time of the last successful fetch, -1 never
+  bool failing;      // the last fetch failed
+} open_beans_list_t;
+
 #define POLL_MS (60 * 1000)
 #define MAX_BODY (256 * 1024) // the list (a dozen bags is about 10 KB) or a photo thumbnail
 #define PHOTO_SIZE 240        // px, square; Open Beans offers 120 and 240
@@ -36,7 +43,7 @@ static const char *TAG = "open_beans";
 
 static SemaphoreHandle_t lock;
 static open_beans_list_t list = {.synced_us = -1};
-static open_beans_changed_cb_t on_changed;
+static bean_changed_cb_t on_changed;
 static TaskHandle_t fetcher;
 static esp_err_t last_err; // of the last fetch, for the status page
 static int last_status;
@@ -95,11 +102,11 @@ static bool parse_list(const char *body, open_beans_list_t *out) {
     cJSON_Delete(root);
     return false;
   }
-  out->count = 0;
+  out->bags.count = 0;
   const cJSON *b;
   cJSON_ArrayForEach(b, beans) {
-    if (out->count == UI_MAX_BEANS) break;
-    ui_bean_t *bean = &out->beans[out->count];
+    if (out->bags.count == UI_MAX_BEANS) break;
+    ui_bean_t *bean = &out->bags.beans[out->bags.count];
     memset(bean, 0, sizeof(*bean));
     int id = (int)number(b, "id", -1);
     const cJSON *brand = cJSON_GetObjectItemCaseSensitive(b, "brand");
@@ -110,12 +117,12 @@ static bool parse_list(const char *body, open_beans_list_t *out) {
     const cJSON *r;
     cJSON_ArrayForEach(r, cJSON_GetObjectItemCaseSensitive(b, "recipes")) {
       if (bean->recipe_count == UI_MAX_RECIPES) break;
-      out->recipe_ids[out->count][bean->recipe_count] = parse_recipe(r, &bean->recipes[bean->recipe_count]);
+      out->bags.recipe_ids[out->bags.count][bean->recipe_count] = parse_recipe(r, &bean->recipes[bean->recipe_count]);
       bean->recipe_count++;
     }
     const cJSON *image = cJSON_GetObjectItemCaseSensitive(b, "image");
-    copy_text(out->image_paths[out->count], sizeof(out->image_paths[0]), cJSON_IsString(image) ? image->valuestring : "");
-    out->bean_ids[out->count++] = id;
+    copy_text(out->image_paths[out->bags.count], sizeof(out->image_paths[0]), cJSON_IsString(image) ? image->valuestring : "");
+    out->bags.bean_ids[out->bags.count++] = id;
   }
   cJSON_Delete(root);
   return true;
@@ -179,9 +186,9 @@ static photo_t *find_photo(const char *path) {
 }
 
 static void attach_photos(open_beans_list_t *l) {
-  for (int i = 0; i < l->count; i++) {
+  for (int i = 0; i < l->bags.count; i++) {
     photo_t *p = find_photo(l->image_paths[i]);
-    l->beans[i].photo = p ? p->dsc : NULL;
+    l->bags.beans[i].photo = p ? p->dsc : NULL;
   }
 }
 
@@ -226,7 +233,7 @@ static esp_http_client_handle_t client_for(const char *path, esp_http_client_met
 static bool load_photos(char *buf) {
   static char paths[UI_MAX_BEANS][128];
   xSemaphoreTake(lock, portMAX_DELAY);
-  int count = list.count;
+  int count = list.bags.count;
   memcpy(paths, list.image_paths, sizeof(paths));
   xSemaphoreGive(lock);
 
@@ -300,7 +307,7 @@ static bool fetch(char *buf) {
     parsed.failing = false;
     list = parsed;
     changed = true;
-    ESP_LOGI(TAG, "%u open bags", list.count);
+    ESP_LOGI(TAG, "%u open bags", list.bags.count);
   }
   xSemaphoreGive(lock);
   return changed || ok; // the "synced" time moved too
@@ -323,7 +330,7 @@ bool open_beans_enabled(void) {
   return OPEN_BEANS_URL[0] != '\0';
 }
 
-void open_beans_start(open_beans_changed_cb_t changed) {
+void open_beans_start(bean_changed_cb_t changed) {
   lock = xSemaphoreCreateMutex();
   if (!open_beans_enabled()) {
     ESP_LOGI(TAG, "OPEN_BEANS_URL is empty, running without Open Beans");
@@ -333,10 +340,29 @@ void open_beans_start(open_beans_changed_cb_t changed) {
   xTaskCreate(fetch_task, "open_beans", 8192, NULL, 3, &fetcher);
 }
 
-void open_beans_get(open_beans_list_t *out) {
+void open_beans_get(bean_list_t *out) {
   xSemaphoreTake(lock, portMAX_DELAY);
-  *out = list;
+  *out = list.bags;
   xSemaphoreGive(lock);
+}
+
+void open_beans_sync_text(char *text, size_t size) {
+  xSemaphoreTake(lock, portMAX_DELAY);
+  int64_t synced_us = list.synced_us;
+  bool failing = list.failing;
+  xSemaphoreGive(lock);
+  if (synced_us < 0) {
+    snprintf(text, size, "%s", failing ? "Open Beans isn't reachable" : "Loading from Open Beans\xE2\x80\xA6");
+    return;
+  }
+  int minutes = (int)((esp_timer_get_time() - synced_us) / 60000000);
+  if (failing) {
+    snprintf(text, size, "Offline, synced %d min ago", minutes);
+  } else if (minutes == 0) {
+    snprintf(text, size, "Synced just now");
+  } else {
+    snprintf(text, size, "Synced %d min ago", minutes);
+  }
 }
 
 void open_beans_describe(char *text, size_t size) {
@@ -353,7 +379,7 @@ void open_beans_describe(char *text, size_t size) {
   }
   snprintf(text, size,
            "\nOpen Beans: %u open bags, %s, last answer %s / HTTP %d, synced %lld s ago, photos %d loaded, %d failed\n",
-           list.count, list.failing ? "FAILING" : "ok", esp_err_to_name(last_err), last_status, ago, loaded, failed);
+           list.bags.count, list.failing ? "FAILING" : "ok", esp_err_to_name(last_err), last_status, ago, loaded, failed);
   xSemaphoreGive(lock);
 }
 
@@ -364,7 +390,7 @@ void open_beans_refresh(void) {
 typedef struct {
   int recipe_id;
   ui_recipe_t recipe;
-  open_beans_saved_cb_t done;
+  bean_saved_cb_t done;
 } save_job_t;
 
 static volatile bool saving;
@@ -397,9 +423,9 @@ static void save_task(void *arg) {
   }
   if (ok) {
     xSemaphoreTake(lock, portMAX_DELAY);
-    for (int b = 0; b < list.count; b++) {
-      for (int i = 0; i < list.beans[b].recipe_count; i++) {
-        if (list.recipe_ids[b][i] == job->recipe_id) list.beans[b].recipes[i] = stored;
+    for (int b = 0; b < list.bags.count; b++) {
+      for (int i = 0; i < list.bags.beans[b].recipe_count; i++) {
+        if (list.bags.recipe_ids[b][i] == job->recipe_id) list.bags.beans[b].recipes[i] = stored;
       }
     }
     etag_stale = true; // the list on the server changed with it
@@ -414,7 +440,7 @@ static void save_task(void *arg) {
   vTaskDelete(NULL);
 }
 
-bool open_beans_save(int recipe_id, const ui_recipe_t *recipe, open_beans_saved_cb_t done) {
+bool open_beans_save(int recipe_id, const ui_recipe_t *recipe, bean_saved_cb_t done) {
   if (saving || !open_beans_enabled()) return false;
   save_job_t *job = malloc(sizeof(*job));
   if (!job) return false;

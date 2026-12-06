@@ -143,6 +143,16 @@ dependencies:
     source:
       type: idf
     version: 6.1.1
+  joltwallet/littlefs:
+    component_hash: 98b5f96bcfbbfad65630fc3c47374e1b0da438c85432f76c7f4676010247576b
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.23.4
   lvgl/lvgl:
     component_hash: d5e723db3a3feca71e34e333a6598b7624e3822577d374e1d44f0e18374952e1
     dependencies:
@@ -182,7 +192,8 @@ direct_dependencies:
 - espressif/esp_wifi_remote
 - espressif/mdns
 - idf
+- joltwallet/littlefs
 - lvgl/lvgl
-manifest_hash: 3b8efe5eb2240d7d4eb5acb01e38824ee4772f207f3629092e6b3f5cb67cc92b
+manifest_hash: 034686373cfbb7e199fbc78678a194c01fc5b62e4a9be171d4dbf096833d310f
 target: esp32p4
 version: 3.0.0

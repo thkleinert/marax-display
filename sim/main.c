@@ -10,6 +10,7 @@
 #include "lvgl.h"
 #include "libs/lodepng/lodepng.h"
 
+#include "local_beans.h" // the limits of the beans stored on the display
 #include "ui/ui.h"
 #include "ui/ui_theme.h"
 
@@ -159,7 +160,9 @@ static ui_model_t ready_model(void) {
   m.hour = 7;
   m.minute = 42;
   m.wifi = true;
-  m.open_beans = true;
+  m.source = UI_BEANS_OPEN_BEANS;
+  m.beans = true;
+  snprintf(m.web_address, sizeof(m.web_address), "marax-display.local");
   m.has_bean = true;
   snprintf(m.bean.brand, sizeof(m.bean.brand), "Roastery A");
   snprintf(m.bean.name, sizeof(m.bean.name), "Ethiopia Guji Natural");
@@ -167,6 +170,28 @@ static ui_model_t ready_model(void) {
   add_recipe(&m.bean, "Espresso Small", 9.0f, 20, 11, 26);
   add_recipe(&m.bean, "Espresso Double", 18.0f, 36, 12, 28);
   add_recipe(&m.bean, "Long Black", 18.0f, 54, 15, 35);
+  m.recipe = 1;
+  return m;
+}
+
+/** The same bean stored on the display: no photo, no style, the display's own steps. */
+static ui_model_t local_model(void) {
+  ui_model_t m = ready_model();
+  m.source = UI_BEANS_LOCAL;
+  memset(&m.bean, 0, sizeof(m.bean));
+  snprintf(m.bean.brand, sizeof(m.bean.brand), "Roastery A");
+  snprintf(m.bean.name, sizeof(m.bean.name), "Ethiopia Guji Natural");
+  m.bean.bag_color = 0x3F5E4A;
+  add_recipe(&m.bean, "Espresso Small", 9.0f, 20, 11, 26);
+  add_recipe(&m.bean, "Espresso Double", 18.0f, 36, 12.5f, 28);
+  for (int i = 0; i < m.bean.recipe_count; i++) {
+    ui_recipe_t *r = &m.bean.recipes[i];
+    r->style[0] = '\0';
+    r->dose_limits = limits(LOCAL_DOSE_MIN, LOCAL_DOSE_MAX, LOCAL_DOSE_STEP);
+    r->yield_limits = limits(LOCAL_YIELD_MIN, LOCAL_YIELD_MAX, LOCAL_YIELD_STEP);
+    r->grind_limits = limits(LOCAL_GRIND_MIN, LOCAL_GRIND_MAX, LOCAL_GRIND_STEP);
+    r->time_limits = limits(LOCAL_TIME_MIN, LOCAL_TIME_MAX, LOCAL_TIME_STEP);
+  }
   m.recipe = 1;
   return m;
 }
@@ -347,15 +372,33 @@ int main(int argc, char **argv) {
   render();
   failed |= write_png(out, "ready-no-recipe");
 
-  // without Open Beans (OPEN_BEANS_URL empty): no bean card, a tap there does nothing
-  m = ready_model();
-  m.open_beans = false;
+  // without Open Beans and no beans stored on the display yet: no bean card, where to
+  // add them instead; a tap there does nothing
+  m = local_model();
+  m.beans = false;
   m.has_bean = false;
   ui_show_ready(&m);
   render();
-  failed |= write_png(out, "ready-no-open-beans");
+  failed |= write_png(out, "ready-no-beans");
   tap(600, 135);
   printf("    (expected: nothing)\n");
+
+  // beans stored on the display: no photo, the bag's colour instead
+  m = local_model();
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "ready-local");
+  tap(600, 135);
+  printf("    (expected: picker)\n");
+  m.has_bean = false;
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "ready-local-no-bean");
+  m = local_model();
+  m.bean.recipe_count = 0;
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "ready-local-no-recipe");
 
   // warm-up, 11:20 into a learned 24 min cold start
   m = ready_model();
@@ -411,11 +454,11 @@ int main(int argc, char **argv) {
   ui_show_brewing(&m);
   render();
   failed |= write_png(out, "brewing-no-recipe");
-  m.open_beans = m.has_bean = false;
+  m.beans = m.has_bean = false;
   m.brew_ms = 27800;
   ui_show_brewing(&m);
   render();
-  failed |= write_png(out, "brewing-no-open-beans");
+  failed |= write_png(out, "brewing-no-beans");
 
   // shot done: too slow with a suggestion, on target, too fast
   static const uint8_t earlier[] = {27, 29, 33, 26, 28};
@@ -457,17 +500,33 @@ int main(int argc, char **argv) {
   beans[3].bag_color = 0x6B4A2F;
   add_recipe(&beans[3], "Espresso", 18.0f, 38, 14, 29);
   add_recipe(&beans[3], "Filter Batch", 30.0f, 500, 28, 240);
-  ui_show_picker(beans, 4, 1, "Synced 2 min ago");
+  ui_model_t ob = ready_model();
+  ui_show_picker(&ob, beans, 4, 1, "Synced 2 min ago");
   render();
   failed |= write_png(out, "picker");
-  ui_show_picker(beans, 0, -1, "Synced just now");
+  ui_show_picker(&ob, beans, 0, -1, "Synced just now");
   render();
   failed |= write_png(out, "picker-empty");
+
+  // the beans stored on the display: no sync line, no scan card at the end
+  ui_model_t local = local_model();
+  ui_show_picker(&local, beans, 4, 1, "");
+  render();
+  failed |= write_png(out, "picker-local");
+  lv_obj_update_layout(lv_screen_active());
+  lv_obj_scroll_to_x(lv_obj_get_child(lv_screen_active(), 1), 2000, LV_ANIM_OFF);
+  render();
+  failed |= write_png(out, "picker-local-end");
+  tap(700, 240);
+  printf("    (expected: bean 3, no scan)\n");
+  ui_show_picker(&local, beans, 0, -1, "");
+  render();
+  failed |= write_png(out, "picker-local-empty");
 
   // bag photos once loaded: a stand-in photo on three bags and the Ready screen; the
   // fourth has none, as when its photo failed
   for (int i = 0; i < 3; i++) beans[i].photo = test_photo(beans[i].bag_color);
-  ui_show_picker(beans, 4, 1, "Synced just now");
+  ui_show_picker(&ob, beans, 4, 1, "Synced just now");
   render();
   failed |= write_png(out, "picker-photos");
   m = ready_model();
@@ -505,6 +564,18 @@ int main(int argc, char **argv) {
   tap(30, 40); // back
   printf("    (expected: back)\n");
 
+  // a recipe stored on the display, in the display's own steps, after a few taps
+  m = local_model();
+  ui_show_editor(&m);
+  tap(728, 180); // OUT +
+  tap(346, 338); // GRIND +
+  render();
+  failed |= write_png(out, "editor-local");
+  ui_editor_set_state(UI_SAVE_FAILED);
+  render();
+  failed |= write_png(out, "editor-local-failed");
+  tap(30, 40); // back
+
   // a recipe without a template: no limits, so the values can't be stepped
   m = ready_model();
   memset(&m.bean.recipes[1].dose_limits, 0, 4 * sizeof(ui_limits_t));
@@ -516,7 +587,7 @@ int main(int argc, char **argv) {
   failed |= write_png(out, "editor-no-template");
 
   // the picker scrolled to its end: the card that starts a scan
-  ui_show_picker(beans, 4, 1, "Synced just now");
+  ui_show_picker(&ob, beans, 4, 1, "Synced just now");
   lv_obj_update_layout(lv_screen_active());
   lv_obj_scroll_to_x(lv_obj_get_child(lv_screen_active(), 1), 2000, LV_ANIM_OFF);
   render();
@@ -524,7 +595,7 @@ int main(int argc, char **argv) {
   tap(700, 240);
   tap(700, 350);
   printf("    (expected: scan twice)\n");
-  ui_show_picker(beans, 4, 1, "Synced just now");
+  ui_show_picker(&ob, beans, 4, 1, "Synced just now");
   render();
   tap(380, 200); // on a bag's photo
   tap(380, 350); // on its name

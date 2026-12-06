@@ -6,6 +6,16 @@
 //   GET  /api/history      JSON, the last hour's temperatures and the recent shots
 //   POST /api/shot-count   count=<n>&password=<OTA_PASSWORD>
 //   POST /api/brew-range   min=<°C>&max=<°C>&password=<OTA_PASSWORD>
+//
+// and the beans (bean_source.h): the list and the pick with either source, the changes
+// only for the beans stored on the display (local_source.h), each with password=<OTA_PASSWORD>:
+//
+//   GET  /api/beans               JSON, the bags, their recipes and what's picked
+//   POST /api/beans               [id=<bag>&]roaster=<text>&name=<text>  adds a bag, or renames it
+//   POST /api/beans/delete        id=<bag>
+//   POST /api/beans/pick          bean=<bag>[&recipe=<recipe>]
+//   POST /api/recipes             bean=<bag>|id=<recipe>&name=&dose=&yield=&grind=&time=  adds or changes one
+//   POST /api/recipes/delete      id=<recipe>
 
 #include "web_server.h"
 
@@ -14,8 +24,12 @@
 #include <string.h>
 
 extern "C" {
-#include "display.h" // plain C
+#include "app.h" // plain C
+#include "bean_source.h"
+#include "display.h"
+#include "local_source.h"
 }
+#include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "secrets.h"
 #include "timer_logic.h"
@@ -72,13 +86,20 @@ static bool read_form(httpd_req_t *req, char *body, size_t size) {
   return true;
 }
 
-/** A form field, URL-decoded; "" if it's missing. */
-static void field(const char *body, const char *key, char *value, size_t size) {
+/** A form field, URL-decoded; "" if it's missing. False if it doesn't fit. */
+static bool field(const char *body, const char *key, char *value, size_t size) {
   value[0] = '\0';
-  char raw[96];
-  if (httpd_query_key_value(body, key, raw, sizeof(raw)) != ESP_OK) return;
+  char raw[256];
+  esp_err_t err = httpd_query_key_value(body, key, raw, sizeof(raw));
+  if (err == ESP_ERR_HTTPD_RESULT_TRUNC) return false;
+  if (err != ESP_OK) return true;
   size_t out = 0;
-  for (const char *p = raw; *p && out < size - 1; p++) {
+  bool fits = true;
+  for (const char *p = raw; *p; p++) {
+    if (out == size - 1) {
+      fits = false;
+      break;
+    }
     if (*p == '+') {
       value[out++] = ' ';
     } else if (*p == '%' && p[1] && p[2]) {
@@ -90,6 +111,7 @@ static void field(const char *body, const char *key, char *value, size_t size) {
     }
   }
   value[out] = '\0';
+  return fits;
 }
 
 /** A whole number from min to max, the way the ESP8266 timer checked it. */
@@ -145,6 +167,176 @@ static esp_err_t brew_range_post(httpd_req_t *req) {
   return send_text(req, "200 OK", answer);
 }
 
+// ---- the beans ----
+
+static esp_err_t beans_get(httpd_req_t *req) {
+  const size_t size = 24 * 1024; // twelve full bags take about 16 KB
+  bean_list_t *list = (bean_list_t *)heap_caps_malloc(sizeof(bean_list_t), MALLOC_CAP_SPIRAM);
+  char *json = (char *)heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+  if (!list || !json) {
+    heap_caps_free(list);
+    heap_caps_free(json);
+    return send_text(req, "500 Internal Server Error", "Not enough memory.");
+  }
+  int bean, recipe;
+  app_get_pick(&bean, &recipe);
+  bean_source_get(list);
+  size_t n = bean_source_json(list, bean, recipe, json, size);
+  esp_err_t err;
+  if (n >= size) {
+    err = send_text(req, "500 Internal Server Error", "The list doesn't fit.");
+  } else {
+    httpd_resp_set_type(req, "application/json");
+    err = httpd_resp_send(req, json, (ssize_t)n);
+  }
+  heap_caps_free(list);
+  heap_caps_free(json);
+  return err;
+}
+
+/** A form body for the beans routes: in PSRAM, freed when it goes out of scope. */
+struct form_t {
+  char *body = (char *)heap_caps_malloc(2048, MALLOC_CAP_SPIRAM);
+  ~form_t() { heap_caps_free(body); }
+};
+
+/** Reads the form and checks the password; false after answering. */
+static bool beans_form(httpd_req_t *req, form_t &form, bool change) {
+  if (!form.body || !read_form(req, form.body, 2048)) {
+    send_text(req, "400 Bad Request", "Invalid form.");
+    return false;
+  }
+  if (!authorized(req, form.body)) return false;
+  if (change && bean_source_kind() != UI_BEANS_LOCAL) {
+    send_text(req, "409 Conflict", "The beans come from Open Beans, change them there.");
+    return false;
+  }
+  return true;
+}
+
+/** An id from a form field; false if it's missing or not one. */
+static bool id_field(const char *body, const char *key, int32_t *id) {
+  char text[16];
+  long value;
+  bool ok = field(body, key, text, sizeof(text)) && parse_number(text, 1, 999999999, &value);
+  *id = ok ? (int32_t)value : 0;
+  return ok;
+}
+
+/** Text from a form field; a field too long for any of the display's names is refused as such. */
+static bool text_field(httpd_req_t *req, const char *body, const char *key, char *value, size_t size) {
+  if (field(body, key, value, size)) return true;
+  send_text(req, "400 Bad Request", "A name is too long.");
+  return false;
+}
+
+/** Makes the change on the beans stored on the display and answers. */
+static esp_err_t edit(httpd_req_t *req, local_edit_t change, void *arg, const char *done) {
+  bool refused;
+  const char *err = local_source_edit(change, arg, &refused);
+  if (err) return send_text(req, refused ? "400 Bad Request" : "500 Internal Server Error", err);
+  return send_text(req, "200 OK", done);
+}
+
+struct bag_edit_t {
+  int32_t id; // 0 for a new bag
+  char roaster[160], name[160];
+};
+
+static esp_err_t bag_post(httpd_req_t *req) {
+  form_t form;
+  if (!beans_form(req, form, true)) return ESP_OK;
+  bag_edit_t bag = {};
+  char id[16];
+  field(form.body, "id", id, sizeof(id));
+  if (id[0] && !id_field(form.body, "id", &bag.id)) return send_text(req, "400 Bad Request", "Invalid bag.");
+  if (!text_field(req, form.body, "roaster", bag.roaster, sizeof(bag.roaster)) ||
+      !text_field(req, form.body, "name", bag.name, sizeof(bag.name))) {
+    return ESP_OK;
+  }
+  return edit(
+      req,
+      [](local_beans_t *lb, void *arg) {
+        bag_edit_t *b = (bag_edit_t *)arg;
+        return b->id ? local_beans_rename_bag(lb, b->id, b->roaster, b->name)
+                     : local_beans_add_bag(lb, b->roaster, b->name, &b->id);
+      },
+      &bag, bag.id ? "Bag renamed." : "Bag added.");
+}
+
+static esp_err_t bag_delete_post(httpd_req_t *req) {
+  form_t form;
+  if (!beans_form(req, form, true)) return ESP_OK;
+  int32_t id;
+  if (!id_field(form.body, "id", &id)) return send_text(req, "400 Bad Request", "Invalid bag.");
+  return edit(
+      req, [](local_beans_t *lb, void *arg) { return local_beans_delete_bag(lb, *(int32_t *)arg); }, &id,
+      "Bag deleted.");
+}
+
+static esp_err_t pick_post(httpd_req_t *req) {
+  form_t form;
+  if (!beans_form(req, form, false)) return ESP_OK;
+  int32_t bean, recipe = -1;
+  char text[16];
+  if (!id_field(form.body, "bean", &bean)) return send_text(req, "400 Bad Request", "Invalid bag.");
+  field(form.body, "recipe", text, sizeof(text));
+  if (text[0] && !id_field(form.body, "recipe", &recipe)) return send_text(req, "400 Bad Request", "Invalid recipe.");
+  if (!app_pick(bean, recipe)) return send_text(req, "400 Bad Request", "There's no such bag or recipe.");
+  return send_text(req, "200 OK", "Picked on the display.");
+}
+
+struct recipe_edit_t {
+  int32_t bag, id; // a new recipe for the bag, or the recipe id
+  local_recipe_t values;
+};
+
+static esp_err_t recipe_post(httpd_req_t *req) {
+  form_t form;
+  if (!beans_form(req, form, true)) return ESP_OK;
+  recipe_edit_t recipe = {};
+  char text[160];
+  field(form.body, "id", text, sizeof(text));
+  bool update = text[0] != '\0';
+  if (update ? !id_field(form.body, "id", &recipe.id) : !id_field(form.body, "bean", &recipe.bag)) {
+    return send_text(req, "400 Bad Request", update ? "Invalid recipe." : "Invalid bag.");
+  }
+  if (!text_field(req, form.body, "name", text, sizeof(text))) return ESP_OK;
+  if (strlen(text) >= sizeof(recipe.values.name)) return send_text(req, "400 Bad Request", "The recipe's name is too long.");
+  strcpy(recipe.values.name, text);
+  static const char *const keys[] = {"dose", "yield", "grind", "time"};
+  float values[4];
+  for (int i = 0; i < 4; i++) {
+    field(form.body, keys[i], text, sizeof(text));
+    if (!local_beans_parse_number(text, &values[i]) || (i == 3 && values[i] != (float)(int32_t)values[i])) {
+      snprintf(text, sizeof(text), "Invalid %s.", keys[i]);
+      return send_text(req, "400 Bad Request", text);
+    }
+  }
+  recipe.values.dose = values[0];
+  recipe.values.yield = values[1];
+  recipe.values.grind = values[2];
+  recipe.values.time = (int32_t)values[3];
+  return edit(
+      req,
+      [](local_beans_t *lb, void *arg) {
+        recipe_edit_t *r = (recipe_edit_t *)arg;
+        return r->id ? local_beans_update_recipe(lb, r->id, &r->values)
+                     : local_beans_add_recipe(lb, r->bag, &r->values, &r->id);
+      },
+      &recipe, update ? "Recipe saved." : "Recipe added.");
+}
+
+static esp_err_t recipe_delete_post(httpd_req_t *req) {
+  form_t form;
+  if (!beans_form(req, form, true)) return ESP_OK;
+  int32_t id;
+  if (!id_field(form.body, "id", &id)) return send_text(req, "400 Bad Request", "Invalid recipe.");
+  return edit(
+      req, [](local_beans_t *lb, void *arg) { return local_beans_delete_recipe(lb, *(int32_t *)arg); }, &id,
+      "Recipe deleted.");
+}
+
 void web_register(httpd_handle_t server) {
   static const httpd_uri_t routes[] = {
       {.uri = "/", .method = HTTP_GET, .handler = page_get, .user_ctx = NULL},
@@ -152,6 +344,12 @@ void web_register(httpd_handle_t server) {
       {.uri = "/api/history", .method = HTTP_GET, .handler = history_get, .user_ctx = NULL},
       {.uri = "/api/shot-count", .method = HTTP_POST, .handler = shot_count_post, .user_ctx = NULL},
       {.uri = "/api/brew-range", .method = HTTP_POST, .handler = brew_range_post, .user_ctx = NULL},
+      {.uri = "/api/beans", .method = HTTP_GET, .handler = beans_get, .user_ctx = NULL},
+      {.uri = "/api/beans", .method = HTTP_POST, .handler = bag_post, .user_ctx = NULL},
+      {.uri = "/api/beans/delete", .method = HTTP_POST, .handler = bag_delete_post, .user_ctx = NULL},
+      {.uri = "/api/beans/pick", .method = HTTP_POST, .handler = pick_post, .user_ctx = NULL},
+      {.uri = "/api/recipes", .method = HTTP_POST, .handler = recipe_post, .user_ctx = NULL},
+      {.uri = "/api/recipes/delete", .method = HTTP_POST, .handler = recipe_delete_post, .user_ctx = NULL},
   };
   for (const httpd_uri_t &route : routes) httpd_register_uri_handler(server, &route);
 }
