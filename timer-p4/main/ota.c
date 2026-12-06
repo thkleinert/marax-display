@@ -16,6 +16,7 @@
 #include "machine_link.h"
 #include "net.h"
 #include "open_beans.h"
+#include "open_beans_scan.h"
 #include "web_server.h"
 #include "secrets.h"
 
@@ -38,7 +39,7 @@ static esp_err_t send_error(httpd_req_t *req, const char *status, const char *te
 static esp_err_t status_get(httpd_req_t *req) {
   const esp_app_desc_t *app = esp_app_get_description();
   const esp_partition_t *running = esp_ota_get_running_partition();
-  static char text[3072]; // the server handles one request at a time
+  static char text[4096]; // the server handles one request at a time
   int used = snprintf(text, sizeof(text), "maraXcode display %s\nbuilt %s %s\nrunning from %s\nup %lld s\n", app->version,
            app->date, app->time, running->label, esp_timer_get_time() / 1000000);
   used += strlen(text + used);
@@ -54,7 +55,11 @@ static esp_err_t status_get(httpd_req_t *req) {
     board_describe(text + used, sizeof(text) - used);
     used += strlen(text + used);
   }
-  if ((size_t)used < sizeof(text)) camera_describe(text + used, sizeof(text) - used);
+  if ((size_t)used < sizeof(text)) {
+    camera_describe(text + used, sizeof(text) - used);
+    used += strlen(text + used);
+  }
+  if ((size_t)used < sizeof(text)) open_beans_scan_describe(text + used, sizeof(text) - used);
   httpd_resp_set_type(req, "text/plain");
   return httpd_resp_sendstr(req, text);
 }

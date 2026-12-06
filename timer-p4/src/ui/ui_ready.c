@@ -105,6 +105,7 @@ static void create_bean_card(lv_obj_t *parent) {
   r.tabs = ui_card(card, UI_COLOR_TILE, 12, 4);
   lv_obj_set_width(r.tabs, LV_PCT(100));
   lv_obj_set_scrollable(r.tabs, true);
+  lv_obj_set_clickable(r.tabs, true); // a drag between the tabs scrolls too
   lv_obj_set_scroll_dir(r.tabs, LV_DIR_HOR);
   lv_obj_set_scrollbar_mode(r.tabs, LV_SCROLLBAR_MODE_OFF);
   ui_flex(r.tabs, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 4);

@@ -4,6 +4,7 @@
 //   GET   /api/display               polled every minute, a 304 while nothing changed
 //   GET   /api/display/images/<key>?size=240  each bag photo once, as a PNG thumbnail
 //   PATCH /api/display/recipes/<id>  an edited recipe or a taken grind suggestion
+//   (scanning a new bag: open_beans_scan.h)
 #pragma once
 
 #include <stdbool.h>

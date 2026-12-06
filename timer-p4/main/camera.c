@@ -17,7 +17,10 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "ui.h"
 
 static const char *TAG = "camera";
 
@@ -35,7 +38,13 @@ static const char *TAG = "camera";
 // HTS stays at the table's 2280; twice the table's VTS gives 15 frames a second and room
 // for exposures up to 66 ms, as the sensor has no auto exposure of its own
 #define CAM_VTS 2328
-#define EXPOSURE_MAX (CAM_VTS - 8)
+#define EXPOSURE_MAX (CAM_VTS - 8) // in the preview too: a bag held by hand blurs beyond
+// The live picture on the scan screen runs at 5 frames a second: each frame is written to
+// PSRAM whole (4 MB), so this keeps the camera at 21 MB/s next to the panel's refresh.
+#define PREVIEW_VTS (CAM_VTS * 3)
+#define PREVIEW_W UI_SCAN_IMAGE_WIDTH
+#define PREVIEW_H UI_SCAN_IMAGE_HEIGHT
+#define JPEG_QUALITY 90 // about 450 KB for a photo of the kitchen
 #define GAIN_ONE 0x100   // analog gain in 0x3508-0x3509: 1x is 0x0100, 15.5x 0x0F80
 #define GAIN_MAX 0xF80
 #define AE_TARGET 105    // mean luma (0-255) to aim for
@@ -90,12 +99,21 @@ static const reg_t mode_1080p[] = {    {0x0301, 0x08}, {0x0303, 0x06}, {0x0304, 
     {0x520b, 0x00}, {0x4f00, 0x01},
 };
 
-static SemaphoreHandle_t busy;     // one capture at a time
+static SemaphoreHandle_t busy; // one user of the camera at a time: /camera.jpg or the scan screen
 static SemaphoreHandle_t frame_done;
-static uint8_t *volatile want;     // the buffer the next frame should go into
+// While streaming, the CSI DMA writes the frames into these two in turn, so the one
+// finished last stays whole for a frame's time while the next goes into the other.
+static uint8_t *volatile ring[2];
+static volatile int ring_next;
+static uint8_t *volatile latest; // the frame finished last
 static volatile uint32_t csi_errors, csi_error_bits, frames_seen;
 
 static char last[400] = "not used since the start";
+static char last_preview[300] = "not used since the start";
+
+// where the exposure ended last time, so the next start begins close to it
+static uint32_t last_exposure = 1000, last_gain = GAIN_ONE * 2;
+static isp_wbg_gain_t last_wb = {.gain_r = 256, .gain_g = 256, .gain_b = 256}; // 256 is 1x
 
 static esp_err_t sensor_write(i2c_master_dev_handle_t dev, uint16_t reg, uint8_t val) {
   uint8_t buf[3] = {reg >> 8, reg & 0xFF, val};
@@ -114,7 +132,7 @@ static esp_err_t sensor_set_exposure(i2c_master_dev_handle_t dev, uint32_t lines
   return sensor_write(dev, 0x3509, gain & 0xF0);
 }
 
-static esp_err_t sensor_init(i2c_master_dev_handle_t dev) {
+static esp_err_t sensor_init(i2c_master_dev_handle_t dev, uint16_t vts) {
   uint8_t hi = 0, lo = 0;
   ESP_RETURN_ON_ERROR(sensor_read(dev, 0x300A, &hi), TAG, "reading the id");
   ESP_RETURN_ON_ERROR(sensor_read(dev, 0x300B, &lo), TAG, "reading the id");
@@ -125,8 +143,8 @@ static esp_err_t sensor_init(i2c_master_dev_handle_t dev) {
     esp_err_t err = sensor_write(dev, mode_1080p[i].reg, mode_1080p[i].val);
     ESP_RETURN_ON_ERROR(err, TAG, "writing 0x%04X", mode_1080p[i].reg);
   }
-  ESP_RETURN_ON_ERROR(sensor_write(dev, 0x380E, CAM_VTS >> 8), TAG, "VTS");
-  ESP_RETURN_ON_ERROR(sensor_write(dev, 0x380F, CAM_VTS & 0xFF), TAG, "VTS");
+  ESP_RETURN_ON_ERROR(sensor_write(dev, 0x380E, vts >> 8), TAG, "VTS");
+  ESP_RETURN_ON_ERROR(sensor_write(dev, 0x380F, vts & 0xFF), TAG, "VTS");
   // black at 0 rather than the table's 64 (of 1023), so the gamma curve doesn't lift it to grey
   ESP_RETURN_ON_ERROR(sensor_write(dev, 0x4002, 0x00), TAG, "black level");
   ESP_RETURN_ON_ERROR(sensor_write(dev, 0x4003, 0x00), TAG, "black level");
@@ -137,19 +155,17 @@ static esp_err_t sensor_init(i2c_master_dev_handle_t dev) {
 }
 
 static bool IRAM_ATTR on_new_trans(esp_cam_ctlr_handle_t handle, esp_cam_ctlr_trans_t *trans, void *arg) {
-  uint8_t *buffer = want;
-  if (buffer) {
-    want = NULL;
-    trans->buffer = buffer;
-    trans->buflen = CAM_BYTES;
-    trans->received_size = CAM_BYTES; // the driver syncs the cache over this size when it's done
-  }
+  trans->buffer = ring[ring_next];
+  trans->buflen = CAM_BYTES;
+  trans->received_size = CAM_BYTES; // the driver syncs the cache over this size when it's done
+  ring_next ^= 1;
   return false;
 }
 
 static bool IRAM_ATTR on_trans_done(esp_cam_ctlr_handle_t handle, esp_cam_ctlr_trans_t *trans, void *arg) {
   BaseType_t woken = pdFALSE;
   frames_seen = frames_seen + 1;
+  latest = trans->buffer;
   xSemaphoreGiveFromISR(frame_done, &woken);
   return woken == pdTRUE;
 }
@@ -160,15 +176,152 @@ static bool IRAM_ATTR on_csi_error(esp_cam_ctlr_handle_t handle, const esp_cam_c
   return false;
 }
 
-/** Waits for one whole frame in buffer. */
-static esp_err_t grab(uint8_t *buffer) {
+/** The next frame to finish from now: whole until the one after it is done. */
+static esp_err_t next_frame(uint8_t **frame) {
   xSemaphoreTake(frame_done, 0);
-  want = buffer;
-  if (xSemaphoreTake(frame_done, pdMS_TO_TICKS(1000)) != pdTRUE) {
-    want = NULL;
-    return ESP_ERR_TIMEOUT;
-  }
+  if (xSemaphoreTake(frame_done, pdMS_TO_TICKS(1000)) != pdTRUE) return ESP_ERR_TIMEOUT;
+  *frame = latest;
   return ESP_OK;
+}
+
+/** The sensor, CSI and ISP while streaming, and where the exposure stands. */
+typedef struct {
+  esp_ldo_channel_handle_t ldo;
+  i2c_master_dev_handle_t dev;
+  esp_cam_ctlr_handle_t csi;
+  isp_proc_handle_t isp;
+  bool csi_enabled, csi_started, isp_enabled, streaming;
+  uint32_t exposure, gain;
+  isp_wbg_gain_t wb;
+  const char *step; // what was being done, for an error
+} session_t;
+
+static uint32_t gamma_curve(uint32_t x) {
+  if (x >= 256) return 256;
+  uint32_t y = (uint32_t)(255.0 * pow(x / 256.0, 1 / 2.2) + 0.5);
+  return y > 255 ? 255 : y;
+}
+
+static void free_ring(void) {
+  for (int i = 0; i < 2; i++) {
+    free(ring[i]);
+    ring[i] = NULL;
+  }
+}
+
+/** Stops streaming and powers everything down; ring buffers stay for the caller to free. */
+static void session_close(session_t *s) {
+  if (s->streaming) sensor_write(s->dev, 0x0100, 0x00);
+  if (s->csi_started) esp_cam_ctlr_stop(s->csi);
+  if (s->csi_enabled) esp_cam_ctlr_disable(s->csi);
+  if (s->isp_enabled) esp_isp_disable(s->isp);
+  if (s->isp) esp_isp_del_processor(s->isp);
+  if (s->csi) esp_cam_ctlr_del(s->csi);
+  if (s->ldo) esp_ldo_release_channel(s->ldo);
+  if (s->dev) i2c_master_bus_rm_device(s->dev);
+  if (s->streaming) {
+    last_exposure = s->exposure;
+    last_gain = s->gain;
+    last_wb = s->wb;
+  }
+  s->streaming = s->csi_started = s->csi_enabled = s->isp_enabled = false;
+  s->isp = NULL;
+  s->csi = NULL;
+  s->ldo = NULL;
+  s->dev = NULL;
+}
+
+/** Powers up the sensor with vts lines a frame and streams into the two ring buffers. */
+static esp_err_t session_open(session_t *s, uint16_t vts) {
+  esp_err_t err = ESP_OK;
+  memset(s, 0, sizeof(*s));
+  s->exposure = last_exposure;
+  s->gain = last_gain;
+  s->wb = last_wb;
+  csi_errors = 0, csi_error_bits = 0, frames_seen = 0;
+
+#define STEP(name, call)                     \
+  do {                                       \
+    s->step = name;                          \
+    if ((err = (call)) != ESP_OK) return err; \
+  } while (0)
+
+  s->step = "frame buffers";
+  jpeg_encode_memory_alloc_cfg_t in_mem = {.buffer_direction = JPEG_ENC_ALLOC_INPUT_BUFFER};
+  size_t size = 0;
+  for (int i = 0; i < 2; i++) {
+    // aligned for the DMA, and usable as the JPEG encoder's input
+    if (!ring[i]) ring[i] = jpeg_alloc_encoder_mem(CAM_BYTES, &in_mem, &size);
+    if (!ring[i]) return ESP_ERR_NO_MEM;
+  }
+  ring_next = 0;
+  latest = NULL;
+
+  i2c_master_bus_handle_t bus = board_i2c();
+  s->step = "I2C bus";
+  if (!bus) return ESP_ERR_INVALID_STATE;
+  i2c_device_config_t dev_config = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = CAM_ADDR, .scl_speed_hz = 400000};
+  STEP("adding the sensor", i2c_master_bus_add_device(bus, &dev_config, &s->dev));
+  STEP("sensor init", sensor_init(s->dev, vts));
+
+  esp_ldo_channel_config_t ldo_config = {.chan_id = PHY_LDO_CHANNEL, .voltage_mv = PHY_LDO_MV};
+  STEP("CSI PHY power", esp_ldo_acquire_channel(&ldo_config, &s->ldo));
+
+  esp_cam_ctlr_csi_config_t csi_config = {
+      .ctlr_id = 0,
+      .h_res = CAM_WIDTH,
+      .v_res = CAM_HEIGHT,
+      .data_lane_num = CAM_LANES,
+      .lane_bit_rate_mbps = CAM_LANE_MBPS,
+      // the ISP turns the RAW10 into RGB565 before the CSI bridge's DMA sees it
+      .input_data_color_type = CAM_CTLR_COLOR_RGB565,
+      .output_data_color_type = CAM_CTLR_COLOR_RGB565,
+      .queue_items = 1,
+      .bk_buffer_dis = 1, // every frame goes into the ring, no third 4 MB buffer
+  };
+  STEP("CSI controller", esp_cam_new_csi_ctlr(&csi_config, &s->csi));
+  esp_cam_ctlr_evt_cbs_t cbs = {.on_get_new_trans = on_new_trans, .on_trans_finished = on_trans_done, .on_error = on_csi_error};
+  STEP("CSI callbacks", esp_cam_ctlr_register_event_callbacks(s->csi, &cbs, NULL));
+  STEP("CSI enable", esp_cam_ctlr_enable(s->csi));
+  s->csi_enabled = true;
+
+  esp_isp_processor_cfg_t isp_config = {
+      .clk_src = ISP_CLK_SRC_PLL160,
+      .clk_hz = 160 * 1000 * 1000,
+      .input_data_source = ISP_INPUT_DATA_SOURCE_CSI,
+      .input_data_color_type = ISP_COLOR_RAW10,
+      .output_data_color_type = ISP_COLOR_RGB565,
+      .has_line_start_packet = true, // 0x4800 = 0x64 in the table: line sync on
+      .has_line_end_packet = true,
+      .h_res = CAM_WIDTH,
+      .v_res = CAM_HEIGHT,
+      .bayer_order = COLOR_RAW_ELEMENT_ORDER_GBRG,
+  };
+  STEP("ISP", esp_isp_new_processor(&isp_config, &s->isp));
+  esp_isp_demosaic_config_t demosaic = {.grad_ratio = {.integer = 2}};
+  STEP("ISP demosaic", esp_isp_demosaic_configure(s->isp, &demosaic));
+  STEP("ISP demosaic", esp_isp_demosaic_enable(s->isp));
+  isp_gamma_curve_points_t curve;
+  STEP("ISP gamma", esp_isp_gamma_fill_curve_points(gamma_curve, &curve));
+  STEP("ISP gamma", esp_isp_gamma_configure(s->isp, COLOR_COMPONENT_R, &curve));
+  STEP("ISP gamma", esp_isp_gamma_configure(s->isp, COLOR_COMPONENT_G, &curve));
+  STEP("ISP gamma", esp_isp_gamma_configure(s->isp, COLOR_COMPONENT_B, &curve));
+  STEP("ISP gamma", esp_isp_gamma_enable(s->isp));
+  esp_isp_wbg_config_t wbg_config = {.flags.update_once_configured = 1}; // no waiting for a frame boundary
+  STEP("ISP white balance", esp_isp_wbg_configure(s->isp, &wbg_config));
+  STEP("ISP white balance", esp_isp_wbg_enable(s->isp));
+  STEP("ISP white balance", esp_isp_wbg_set_wb_gain(s->isp, s->wb));
+  STEP("ISP enable", esp_isp_enable(s->isp));
+  s->isp_enabled = true;
+
+  STEP("CSI start", esp_cam_ctlr_start(s->csi));
+  s->csi_started = true;
+
+  STEP("exposure", sensor_set_exposure(s->dev, s->exposure, s->gain));
+  STEP("stream on", sensor_write(s->dev, 0x0100, 0x01));
+  s->streaming = true;
+  return ESP_OK;
+#undef STEP
 }
 
 typedef struct {
@@ -191,160 +344,84 @@ static stats_t measure(const uint8_t *frame) {
   return (stats_t){y / n, r / n, g / n, b / n, clipped * 1000 / n};
 }
 
-static uint32_t gamma_curve(uint32_t x) {
-  if (x >= 256) return 256;
-  uint32_t y = (uint32_t)(255.0 * pow(x / 256.0, 1 / 2.2) + 0.5);
-  return y > 255 ? 255 : y;
+/**
+ * One round of software auto exposure and grey-world white balance from a frame's
+ * statistics, the sensor having none of its own. max_ratio limits one exposure step.
+ * Sets *settled when exposure and colour are where they should be; a new exposure
+ * shows two frames later.
+ */
+static esp_err_t auto_expose(session_t *s, const stats_t *st, double max_ratio, bool *settled) {
+  // grey world white balance, in linear terms (before the gamma curve)
+  double lr = pow(st->r / 255.0, 2.2), lg = pow(st->g / 255.0, 2.2), lb = pow(st->b / 255.0, 2.2);
+  bool wb_off = lr > 0 && lb > 0 && (lg / lr > 1.06 || lg / lr < 0.94 || lg / lb > 1.06 || lg / lb < 0.94);
+  if (wb_off) {
+    s->wb.gain_r = s->wb.gain_r * (lr > 0 ? lg / lr : 1) + 0.5;
+    s->wb.gain_b = s->wb.gain_b * (lb > 0 ? lg / lb : 1) + 0.5;
+    if (s->wb.gain_r < 128) s->wb.gain_r = 128;
+    if (s->wb.gain_r > 1024) s->wb.gain_r = 1024;
+    if (s->wb.gain_b < 128) s->wb.gain_b = 128;
+    if (s->wb.gain_b > 1024) s->wb.gain_b = 1024;
+    ESP_RETURN_ON_ERROR(esp_isp_wbg_set_wb_gain(s->isp, s->wb), TAG, "white balance");
+  }
+  bool exposed = st->luma > AE_TARGET * 85 / 100 && st->luma < AE_TARGET * 115 / 100;
+  *settled = exposed && !wb_off;
+  if (exposed) return ESP_OK;
+  uint64_t total = (uint64_t)s->exposure * s->gain;
+  // the gamma curve flattens the response: correct by the square of the ratio, gently
+  double ratio = (double)AE_TARGET / (st->luma ? st->luma : 1);
+  ratio = pow(ratio, 2.2);
+  if (ratio > max_ratio) ratio = max_ratio;
+  if (ratio < 1 / max_ratio) ratio = 1 / max_ratio;
+  total = (uint64_t)(total * ratio);
+  if (total < 4 * GAIN_ONE) total = 4 * GAIN_ONE;
+  uint32_t exposure = total / GAIN_ONE, gain = GAIN_ONE;
+  if (exposure > EXPOSURE_MAX) {
+    exposure = EXPOSURE_MAX;
+    gain = total / EXPOSURE_MAX;
+    if (gain > GAIN_MAX) gain = GAIN_MAX;
+  }
+  if (exposure == s->exposure && (gain & 0xFF0) == (s->gain & 0xFF0)) return ESP_OK; // at a limit
+  s->exposure = exposure;
+  s->gain = gain;
+  return sensor_set_exposure(s->dev, exposure, gain);
 }
 
-/** Streams, settles the exposure and leaves the last frame in frame. */
-static esp_err_t capture(uint8_t *frame, char *info, size_t info_size) {
-  esp_err_t err = ESP_OK;
-  esp_ldo_channel_handle_t ldo = NULL;
-  i2c_master_dev_handle_t dev = NULL;
-  esp_cam_ctlr_handle_t csi = NULL;
-  isp_proc_handle_t isp = NULL;
-  bool csi_enabled = false, csi_started = false, isp_enabled = false, streaming = false;
-  const char *step = "";
-  csi_errors = 0, csi_error_bits = 0, frames_seen = 0;
+static void describe_exposure(const session_t *s, const stats_t *st, char *text, size_t size) {
+  snprintf(text, size, "exposure %lu lines (%.1f ms), analog gain %.2fx, mean luma %lu (R %lu G %lu B %lu), %lu permille clipped, white balance R %.2f B %.2f",
+           s->exposure, s->exposure * 2280.0 / 79.6e3, s->gain / 256.0, st->luma, st->r, st->g, st->b,
+           st->clipped_permille, s->wb.gain_r / 256.0, s->wb.gain_b / 256.0);
+}
 
-#define STEP(name, call)                    \
-  do {                                      \
-    step = name;                            \
-    if ((err = (call)) != ESP_OK) goto out; \
-  } while (0)
-
-  i2c_master_bus_handle_t bus = board_i2c();
-  step = "I2C bus";
-  if (!bus) {
-    err = ESP_ERR_INVALID_STATE;
-    goto out;
-  }
-  i2c_device_config_t dev_config = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = CAM_ADDR, .scl_speed_hz = 400000};
-  STEP("adding the sensor", i2c_master_bus_add_device(bus, &dev_config, &dev));
-  STEP("sensor init", sensor_init(dev));
-
-  esp_ldo_channel_config_t ldo_config = {.chan_id = PHY_LDO_CHANNEL, .voltage_mv = PHY_LDO_MV};
-  STEP("CSI PHY power", esp_ldo_acquire_channel(&ldo_config, &ldo));
-
-  esp_cam_ctlr_csi_config_t csi_config = {
-      .ctlr_id = 0,
-      .h_res = CAM_WIDTH,
-      .v_res = CAM_HEIGHT,
-      .data_lane_num = CAM_LANES,
-      .lane_bit_rate_mbps = CAM_LANE_MBPS,
-      // the ISP turns the RAW10 into RGB565 before the CSI bridge's DMA sees it
-      .input_data_color_type = CAM_CTLR_COLOR_RGB565,
-      .output_data_color_type = CAM_CTLR_COLOR_RGB565,
-      .queue_items = 1,
-  };
-  STEP("CSI controller", esp_cam_new_csi_ctlr(&csi_config, &csi));
-  esp_cam_ctlr_evt_cbs_t cbs = {.on_get_new_trans = on_new_trans, .on_trans_finished = on_trans_done, .on_error = on_csi_error};
-  STEP("CSI callbacks", esp_cam_ctlr_register_event_callbacks(csi, &cbs, NULL));
-  STEP("CSI enable", esp_cam_ctlr_enable(csi));
-  csi_enabled = true;
-
-  esp_isp_processor_cfg_t isp_config = {
-      .clk_src = ISP_CLK_SRC_PLL160,
-      .clk_hz = 160 * 1000 * 1000,
-      .input_data_source = ISP_INPUT_DATA_SOURCE_CSI,
-      .input_data_color_type = ISP_COLOR_RAW10,
-      .output_data_color_type = ISP_COLOR_RGB565,
-      .has_line_start_packet = true, // 0x4800 = 0x64 in the table: line sync on
-      .has_line_end_packet = true,
-      .h_res = CAM_WIDTH,
-      .v_res = CAM_HEIGHT,
-      .bayer_order = COLOR_RAW_ELEMENT_ORDER_GBRG,
-  };
-  STEP("ISP", esp_isp_new_processor(&isp_config, &isp));
-  esp_isp_demosaic_config_t demosaic = {.grad_ratio = {.integer = 2}};
-  STEP("ISP demosaic", esp_isp_demosaic_configure(isp, &demosaic));
-  STEP("ISP demosaic", esp_isp_demosaic_enable(isp));
-  isp_gamma_curve_points_t curve;
-  STEP("ISP gamma", esp_isp_gamma_fill_curve_points(gamma_curve, &curve));
-  STEP("ISP gamma", esp_isp_gamma_configure(isp, COLOR_COMPONENT_R, &curve));
-  STEP("ISP gamma", esp_isp_gamma_configure(isp, COLOR_COMPONENT_G, &curve));
-  STEP("ISP gamma", esp_isp_gamma_configure(isp, COLOR_COMPONENT_B, &curve));
-  STEP("ISP gamma", esp_isp_gamma_enable(isp));
-  esp_isp_wbg_config_t wbg_config = {.flags.update_once_configured = 1}; // no waiting for a frame boundary
-  isp_wbg_gain_t wb = {.gain_r = 256, .gain_g = 256, .gain_b = 256}; // 256 is 1x
-  STEP("ISP white balance", esp_isp_wbg_configure(isp, &wbg_config));
-  STEP("ISP white balance", esp_isp_wbg_enable(isp));
-  STEP("ISP white balance", esp_isp_wbg_set_wb_gain(isp, wb));
-  STEP("ISP enable", esp_isp_enable(isp));
-  isp_enabled = true;
-
-  STEP("CSI start", esp_cam_ctlr_start(csi));
-  csi_started = true;
-
-  uint32_t exposure = 1000, gain = GAIN_ONE * 2;
-  STEP("exposure", sensor_set_exposure(dev, exposure, gain));
-  STEP("stream on", sensor_write(dev, 0x0100, 0x01));
-  streaming = true;
-
-  // no auto exposure in the sensor: measure, correct, and let two frames pass for it to apply
-  stats_t s = {0};
+/** Streams, settles the exposure and leaves the last frame in *frame, one of the ring. */
+static esp_err_t capture(uint8_t **frame, char *info, size_t info_size) {
+  session_t s;
+  esp_err_t err = session_open(&s, CAM_VTS);
+  stats_t st = {0};
   int round = 0;
-  for (; round < AE_ROUNDS; round++) {
-    STEP(round ? "frame" : "first frame", grab(frame));
+  for (; err == ESP_OK && round < AE_ROUNDS; round++) {
+    s.step = round ? "frame" : "first frame";
+    if ((err = next_frame(frame)) != ESP_OK) break;
     if (round == 0) continue; // the first one is from before the exposure settled
-    s = measure(frame);
-    ESP_LOGI(TAG, "round %d: exposure %lu, gain 0x%03lX, luma %lu, clipped %lu permille", round, exposure, gain,
-             s.luma, s.clipped_permille);
-    // grey world white balance, in linear terms (before the gamma curve)
-    double lr = pow(s.r / 255.0, 2.2), lg = pow(s.g / 255.0, 2.2), lb = pow(s.b / 255.0, 2.2);
-    bool wb_off = lr > 0 && lb > 0 && (lg / lr > 1.06 || lg / lr < 0.94 || lg / lb > 1.06 || lg / lb < 0.94);
-    if (wb_off) {
-      wb.gain_r = wb.gain_r * (lr > 0 ? lg / lr : 1) + 0.5;
-      wb.gain_b = wb.gain_b * (lb > 0 ? lg / lb : 1) + 0.5;
-      if (wb.gain_r < 128) wb.gain_r = 128;
-      if (wb.gain_r > 1024) wb.gain_r = 1024;
-      if (wb.gain_b < 128) wb.gain_b = 128;
-      if (wb.gain_b > 1024) wb.gain_b = 1024;
-      STEP("ISP white balance", esp_isp_wbg_set_wb_gain(isp, wb));
-    }
-    bool exposed = s.luma > AE_TARGET * 85 / 100 && s.luma < AE_TARGET * 115 / 100;
-    if ((exposed && !wb_off) || round == AE_ROUNDS - 1) break;
-    if (exposed) {
-      STEP("frame", grab(frame)); // one frame in which the new gains take effect
-      continue;
-    }
-    uint64_t total = (uint64_t)exposure * gain;
-    // the gamma curve flattens the response: correct by the square of the ratio, gently
-    double ratio = (double)AE_TARGET / (s.luma ? s.luma : 1);
-    ratio = pow(ratio, 2.2);
-    if (ratio > 16) ratio = 16;
-    if (ratio < 1.0 / 16) ratio = 1.0 / 16;
-    total = (uint64_t)(total * ratio);
-    if (total < 4 * GAIN_ONE) total = 4 * GAIN_ONE;
-    exposure = total / GAIN_ONE;
-    gain = GAIN_ONE;
-    if (exposure > EXPOSURE_MAX) {
-      exposure = EXPOSURE_MAX;
-      gain = total / EXPOSURE_MAX;
-      if (gain > GAIN_MAX) gain = GAIN_MAX;
-    }
-    STEP("exposure", sensor_set_exposure(dev, exposure, gain));
-    STEP("frame", grab(frame)); // one frame in which the new values take effect
+    st = measure(*frame);
+    ESP_LOGI(TAG, "round %d: exposure %lu, gain 0x%03lX, luma %lu, clipped %lu permille", round, s.exposure, s.gain,
+             st.luma, st.clipped_permille);
+    bool settled;
+    s.step = "exposure";
+    if ((err = auto_expose(&s, &st, 16, &settled)) != ESP_OK) break;
+    if (settled || round == AE_ROUNDS - 1) break;
+    s.step = "frame";
+    if ((err = next_frame(frame)) != ESP_OK) break; // one frame in which the new values take effect
   }
-  snprintf(info, info_size, "exposure %lu lines (%.1f ms), analog gain %.2fx, mean luma %lu (R %lu G %lu B %lu), %lu permille clipped, white balance R %.2f B %.2f, %d rounds",
-           exposure, exposure * 2280.0 / 79.6e3, gain / 256.0, s.luma, s.r, s.g, s.b, s.clipped_permille,
-           wb.gain_r / 256.0, wb.gain_b / 256.0, round);
-
-out:
-  if (err != ESP_OK) {
-    snprintf(info, info_size, "failed at %s: %s", step, esp_err_to_name(err));
+  // stopped at once: the frame stays whole while the next one would go into the other buffer
+  session_close(&s);
+  if (err == ESP_OK) {
+    char exposure[200];
+    describe_exposure(&s, &st, exposure, sizeof(exposure));
+    snprintf(info, info_size, "%s, %d rounds", exposure, round);
+  } else {
+    snprintf(info, info_size, "failed at %s: %s", s.step, esp_err_to_name(err));
   }
-  if (streaming) sensor_write(dev, 0x0100, 0x00);
-  if (csi_started) esp_cam_ctlr_stop(csi);
-  if (csi_enabled) esp_cam_ctlr_disable(csi);
-  if (isp_enabled) esp_isp_disable(isp);
-  if (isp) esp_isp_del_processor(isp);
-  if (csi) esp_cam_ctlr_del(csi);
-  if (ldo) esp_ldo_release_channel(ldo);
-  if (dev) i2c_master_bus_rm_device(dev);
   return err;
-#undef STEP
 }
 
 /**
@@ -358,6 +435,41 @@ static void upright(const uint16_t *in, uint16_t *out) {
     uint16_t *row = out + (size_t)r * CAM_HEIGHT;
     for (int c = 0; c < CAM_HEIGHT; c++) row[c] = column[(size_t)(CAM_HEIGHT - 1 - c) * CAM_WIDTH];
   }
+}
+
+/**
+ * The frame turned upright like upright(), shrunk to PREVIEW_W x PREVIEW_H with each
+ * pixel the mean of a 2x2 block, and its statistics. Walks the frame along its rows, so
+ * it reads only the rows it needs, about half the frame.
+ */
+static stats_t shrink(const uint16_t *in, uint16_t *out) {
+  static uint16_t columns[PREVIEW_H]; // the frame's column for each row of the result
+  if (!columns[0]) {
+    for (int y = 0; y < PREVIEW_H; y++) columns[y] = CAM_WIDTH - 1 - y * CAM_WIDTH / PREVIEW_H;
+  }
+  uint64_t sr = 0, sg = 0, sb = 0, sy = 0;
+  uint32_t clipped = 0;
+  for (int x = 0; x < PREVIEW_W; x++) {
+    // the result's column x is the frame's row CAM_HEIGHT - 1 - c, read with the one above
+    int c = x * CAM_HEIGHT / PREVIEW_W;
+    const uint16_t *row0 = in + (size_t)(CAM_HEIGHT - 1 - c) * CAM_WIDTH;
+    const uint16_t *row1 = row0 - CAM_WIDTH;
+    uint16_t *col = out + x;
+    for (int y = 0; y < PREVIEW_H; y++) {
+      int u = columns[y];
+      uint16_t a = row0[u], b = row0[u - 1], d = row1[u], e = row1[u - 1];
+      uint32_t r = (a >> 11) + (b >> 11) + (d >> 11) + (e >> 11);                                 // 4 x 5 bits
+      uint32_t g = ((a >> 5) & 0x3F) + ((b >> 5) & 0x3F) + ((d >> 5) & 0x3F) + ((e >> 5) & 0x3F); // 4 x 6 bits
+      uint32_t bl = (a & 0x1F) + (b & 0x1F) + (d & 0x1F) + (e & 0x1F);
+      col[y * PREVIEW_W] = (uint16_t)(((r >> 2) << 11) | ((g >> 2) << 5) | (bl >> 2));
+      uint32_t r8 = r << 1, g8 = g, b8 = bl << 1; // 0-255 like measure()
+      uint32_t l = (r8 * 77 + g8 * 150 + b8 * 29) >> 8;
+      sr += r8, sg += g8, sb += b8, sy += l;
+      if (l >= 245) clipped++;
+    }
+  }
+  uint32_t n = PREVIEW_W * PREVIEW_H;
+  return (stats_t){sy / n, sr / n, sg / n, sb / n, clipped * 1000 / n};
 }
 
 static esp_err_t encode(const uint8_t *frame, uint8_t **jpeg, size_t *size) {
@@ -374,7 +486,7 @@ static esp_err_t encode(const uint8_t *frame, uint8_t **jpeg, size_t *size) {
         .height = CAM_WIDTH,
         .src_type = JPEG_ENCODE_IN_FORMAT_RGB565,
         .sub_sample = JPEG_DOWN_SAMPLING_YUV422,
-        .image_quality = 90,
+        .image_quality = JPEG_QUALITY,
     };
     uint32_t written = 0;
     err = jpeg_encoder_process(encoder, &config, frame, CAM_BYTES, out, out_size, &written);
@@ -389,37 +501,43 @@ static esp_err_t encode(const uint8_t *frame, uint8_t **jpeg, size_t *size) {
   return err;
 }
 
+/** Turns a frame upright and encodes it; the frame's buffer becomes the turned one's. */
+static esp_err_t to_jpeg(const uint8_t *frame, uint8_t **jpeg, size_t *size, char *info, size_t info_size) {
+  jpeg_encode_memory_alloc_cfg_t in_mem = {.buffer_direction = JPEG_ENC_ALLOC_INPUT_BUFFER};
+  size_t turned_size = 0;
+  uint8_t *turned = jpeg_alloc_encoder_mem(CAM_BYTES, &in_mem, &turned_size);
+  if (!turned) {
+    snprintf(info, info_size, "no memory to turn the frame");
+    return ESP_ERR_NO_MEM;
+  }
+  upright((const uint16_t *)frame, (uint16_t *)turned);
+  esp_err_t err = encode(turned, jpeg, size);
+  if (err != ESP_OK) snprintf(info, info_size, "JPEG encoding failed: %s", esp_err_to_name(err));
+  free(turned);
+  return err;
+}
+
 static esp_err_t camera_get(httpd_req_t *req) {
   if (xSemaphoreTake(busy, 0) != pdTRUE) {
     httpd_resp_set_status(req, "503 Service Unavailable");
-    return httpd_resp_sendstr(req, "The camera is busy.\n");
+    return httpd_resp_sendstr(req, "The camera is busy (the scan screen may be using it).\n");
   }
   int64_t start = esp_timer_get_time();
   char info[256] = "";
-  uint8_t *jpeg = NULL;
+  uint8_t *jpeg = NULL, *frame = NULL;
   size_t jpeg_size = 0;
-  jpeg_encode_memory_alloc_cfg_t in_mem = {.buffer_direction = JPEG_ENC_ALLOC_INPUT_BUFFER};
-  size_t frame_size = 0;
-  uint8_t *frame = jpeg_alloc_encoder_mem(CAM_BYTES, &in_mem, &frame_size);
-  esp_err_t err = frame ? capture(frame, info, sizeof(info)) : ESP_ERR_NO_MEM;
-  if (!frame) snprintf(info, sizeof(info), "no memory for the frame");
-  uint8_t *turned = NULL;
+  esp_err_t err = capture(&frame, info, sizeof(info));
   if (err == ESP_OK) {
-    turned = jpeg_alloc_encoder_mem(CAM_BYTES, &in_mem, &frame_size);
-    if (!turned) {
-      err = ESP_ERR_NO_MEM;
-      snprintf(info, sizeof(info), "no memory to turn the frame");
+    // the other half of the ring isn't needed any more: 4 MB back before turning
+    for (int i = 0; i < 2; i++) {
+      if (ring[i] != frame) {
+        free(ring[i]);
+        ring[i] = NULL;
+      }
     }
+    err = to_jpeg(frame, &jpeg, &jpeg_size, info, sizeof(info));
   }
-  if (err == ESP_OK) {
-    upright((const uint16_t *)frame, (uint16_t *)turned);
-    free(frame);
-    frame = NULL;
-    err = encode(turned, &jpeg, &jpeg_size);
-    if (err != ESP_OK) snprintf(info, sizeof(info), "JPEG encoding failed: %s", esp_err_to_name(err));
-  }
-  free(frame);
-  free(turned);
+  free_ring();
   uint32_t ms = (esp_timer_get_time() - start) / 1000;
   snprintf(last, sizeof(last), "%s at %lld s: %s; %lu frames, %lu CSI errors (0x%02lX), %lu ms, JPEG %u bytes",
            err == ESP_OK ? "ok" : "FAILED", esp_timer_get_time() / 1000000, info, frames_seen, csi_errors,
@@ -440,13 +558,171 @@ static esp_err_t camera_get(httpd_req_t *req) {
   return err;
 }
 
+// The live picture for the scan screen, run by the camera task. The app asks for a
+// session; it runs while camera_preview_stop() or a newer session hasn't replaced it.
+static TaskHandle_t task;
+static volatile uint32_t wanted;  // the session asked for, 0 for none
+static volatile uint32_t take_in; // the session whose photo was asked for
+static uint32_t sessions;         // the last session handed out
+static camera_event_cb_t on_event;
+static lv_image_dsc_t pictures[3]; // two for the live picture in turn, one for the photo
+
+static lv_image_dsc_t *picture(int i) {
+  lv_image_dsc_t *dsc = &pictures[i];
+  if (!dsc->data) {
+    uint8_t *px = heap_caps_malloc(PREVIEW_W * PREVIEW_H * 2, MALLOC_CAP_SPIRAM);
+    if (!px) return NULL;
+    dsc->header.magic = LV_IMAGE_HEADER_MAGIC;
+    dsc->header.cf = LV_COLOR_FORMAT_RGB565;
+    dsc->header.w = PREVIEW_W;
+    dsc->header.h = PREVIEW_H;
+    dsc->header.stride = PREVIEW_W * 2;
+    dsc->data_size = PREVIEW_W * PREVIEW_H * 2;
+    dsc->data = px;
+  }
+  return dsc;
+}
+
+static void emit(camera_event_t *event, uint32_t session) {
+  event->session = session;
+  if (on_event) on_event(event);
+}
+
+static void fail(uint32_t session, const char *error) {
+  camera_event_t event = {.kind = CAMERA_FAILED, .error = error};
+  emit(&event, session);
+}
+
+static void run_preview(uint32_t id) {
+  if (xSemaphoreTake(busy, pdMS_TO_TICKS(5000)) != pdTRUE) {
+    fail(id, "The camera is busy with a photo for the web page, try again.");
+    return;
+  }
+  int64_t start = esp_timer_get_time();
+  char error[96] = "";
+  session_t s = {.step = "memory for the pictures"};
+  stats_t st = {0};
+  uint32_t shown = 0, timeouts = 0;
+  bool photo = false;
+  esp_err_t err = picture(0) && picture(1) && picture(2) ? session_open(&s, PREVIEW_VTS) : ESP_ERR_NO_MEM;
+  if (err != ESP_OK) snprintf(error, sizeof(error), "failed at %s: %s", s.step, esp_err_to_name(err));
+  int since_change = 0, turn = 0;
+  uint8_t *frame = NULL;
+  while (err == ESP_OK && wanted == id) {
+    if (next_frame(&frame) != ESP_OK) {
+      if (++timeouts == 3) {
+        err = ESP_ERR_TIMEOUT;
+        snprintf(error, sizeof(error), "no picture from the camera");
+      }
+      continue;
+    }
+    if (take_in == id) {
+      photo = true;
+      break;
+    }
+    lv_image_dsc_t *pic = &pictures[turn];
+    st = shrink((const uint16_t *)frame, (uint16_t *)pic->data);
+    if (++since_change >= 3) { // a new exposure shows two frames later
+      bool settled;
+      if ((err = auto_expose(&s, &st, 4, &settled)) != ESP_OK) {
+        snprintf(error, sizeof(error), "exposure: %s", esp_err_to_name(err));
+        break;
+      }
+      since_change = settled ? 2 : 0; // once settled, checked every frame
+    }
+    camera_event_t event = {.kind = CAMERA_FRAME, .image = pic};
+    emit(&event, id);
+    turn ^= 1;
+    shown++;
+  }
+  // stopped at once: the frame stays whole while the next one would go into the other buffer
+  session_close(&s);
+  int64_t streamed = esp_timer_get_time() - start;
+
+  uint8_t *jpeg = NULL;
+  size_t jpeg_size = 0;
+  if (photo) {
+    for (int i = 0; i < 2; i++) {
+      if (ring[i] != frame) {
+        free(ring[i]);
+        ring[i] = NULL;
+      }
+    }
+    char info[96] = "";
+    err = to_jpeg(frame, &jpeg, &jpeg_size, info, sizeof(info));
+    if (err == ESP_OK) {
+      shrink((const uint16_t *)frame, (uint16_t *)pictures[2].data);
+    } else {
+      snprintf(error, sizeof(error), "%s", info);
+    }
+  }
+  free_ring();
+
+  char exposure[200];
+  describe_exposure(&s, &st, exposure, sizeof(exposure));
+  snprintf(last_preview, sizeof(last_preview),
+           "%s at %lld s: %lu pictures in %.1f s (%.1f a second), %lu frames, %lu CSI errors (0x%02lX), %s",
+           err == ESP_OK ? "ok" : "FAILED", esp_timer_get_time() / 1000000, shown, streamed / 1e6,
+           streamed > 0 ? shown * 1e6 / streamed : 0.0, frames_seen, csi_errors, csi_error_bits,
+           error[0] ? error : exposure);
+  if (photo && err == ESP_OK) {
+    size_t used = strlen(last_preview);
+    snprintf(last_preview + used, sizeof(last_preview) - used, "; photo taken, JPEG %u bytes", (unsigned)jpeg_size);
+  }
+  ESP_LOGI(TAG, "preview: %s", last_preview);
+  xSemaphoreGive(busy);
+
+  if (err != ESP_OK) {
+    free(jpeg);
+    fail(id, error);
+  } else if (photo) {
+    camera_event_t event = {.kind = CAMERA_PHOTO, .image = &pictures[2], .jpeg = jpeg, .jpeg_size = jpeg_size};
+    emit(&event, id);
+  }
+}
+
+static void camera_task(void *arg) {
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    uint32_t id = wanted;
+    if (id) run_preview(id);
+  }
+}
+
+uint32_t camera_preview_start(camera_event_cb_t cb) {
+  on_event = cb;
+  uint32_t id = ++sessions;
+  if (!id) id = ++sessions;
+  take_in = 0;
+  wanted = id;
+  if (task) xTaskNotifyGive(task);
+  return id;
+}
+
+void camera_preview_stop(void) {
+  wanted = 0;
+}
+
+void camera_take_photo(uint32_t session) {
+  take_in = session;
+}
+
 void camera_describe(char *text, size_t size) {
-  snprintf(text, size, "camera capture (GET /camera.jpg): %s\n", last);
+  snprintf(text, size,
+           "camera capture (GET /camera.jpg): %s\ncamera preview (scan screen): %s\n"
+           "PSRAM free %u KB, largest block %u KB; internal RAM free %u KB, largest block %u KB, lowest %u KB\n",
+           last, last_preview, (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
+           (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) / 1024),
+           (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+           (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
+           (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
 }
 
 void camera_register(httpd_handle_t server) {
   busy = xSemaphoreCreateMutex();
   frame_done = xSemaphoreCreateBinary();
+  // its stack in PSRAM: internal RAM is scarce, and this task never writes to flash
+  xTaskCreateWithCaps(camera_task, "camera", 8192, NULL, 2, &task, MALLOC_CAP_SPIRAM);
   httpd_uri_t uri = {.uri = "/camera.jpg", .method = HTTP_GET, .handler = camera_get};
   httpd_register_uri_handler(server, &uri);
 }

@@ -45,8 +45,13 @@ extern "C" {
 #define UI_ICON_MINUS "\xEE\x84\x9C"         // U+E11C
 #define UI_ICON_PLUS "\xEE\x84\xBD"          // U+E13D
 #define UI_ICON_BEAN "\xEE\x8E\x8F"          // U+E38F
+#define UI_ICON_CAMERA "\xEE\x81\xA4"        // U+E064, also in font_icons_32
+#define UI_ICON_ROTATE_CCW "\xEE\x85\x88"    // U+E148
+#define UI_ICON_ALERT "\xEE\x81\xB7"         // U+E077, also in font_icons_32
+#define UI_ICON_X "\xEE\x86\xB2"             // U+E1B2
+#define UI_ICON_CAMERA_OFF "\xEE\x81\xA5"    // U+E065, font_icons_32 only
 
-/** A plain container: no border, scrolling or padding unless set. */
+/** A plain container: no border, scrolling, padding or taps of its own unless set. */
 lv_obj_t *ui_box(lv_obj_t *parent);
 
 /** A rounded surface in the given colour. */

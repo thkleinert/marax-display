@@ -63,8 +63,9 @@ INTER_SEMIBOLD="$CACHE/Inter-SemiBold.ttf"
 TEXT="0x20-0x7E,0xA0-0xFF,0x2009,0x2013,0x2014,0x2018,0x2019,0x201C,0x201D,0x2026,0x2190,0x2192,0x2212"
 DIGITS="0x20,0x2B,0x2D,0x2E,0x30-0x3A,0xB0,0x2212" # space + - . 0-9 : ° −
 # Lucide: flame, wifi, wifi-off, chevron-right, chevron-left, check, arrow-down,
-# arrow-up, coffee, refresh-cw, cloud-check, minus, plus, bean
-ICONS="0xE0D2,0xE1AE,0xE1AF,0xE06F,0xE06E,0xE06C,0xE042,0xE04A,0xE096,0xE145,0xE66E,0xE11C,0xE13D,0xE38F"
+# arrow-up, coffee, refresh-cw, cloud-check, minus, plus, bean, camera, rotate-ccw,
+# alert-circle, x
+ICONS="0xE0D2,0xE1AE,0xE1AF,0xE06F,0xE06E,0xE06C,0xE042,0xE04A,0xE096,0xE145,0xE66E,0xE11C,0xE13D,0xE38F,0xE064,0xE148,0xE077,0xE1B2"
 
 conv() { # name size font range
   echo "  $1"
@@ -90,7 +91,7 @@ conv font_inter_semibold_14 14 "$INTER_SEMIBOLD" "$TEXT"
 conv font_inter_medium_15 15 "$INTER_MEDIUM" "$TEXT"
 conv font_inter_semibold_19 19 "$INTER_SEMIBOLD" "$TEXT"
 conv font_icons_20 20 "$CACHE/lucide-plain.ttf" "$ICONS"
-conv font_icons_32 32 "$CACHE/lucide-plain.ttf" "0xE11C,0xE13D" # stepper minus, plus
+conv font_icons_32 32 "$CACHE/lucide-plain.ttf" "0xE11C,0xE13D,0xE064,0xE065,0xE077" # stepper minus, plus; camera, camera-off, alert-circle
 
 # one header declaring them all
 {

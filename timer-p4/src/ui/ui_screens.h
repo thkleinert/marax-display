@@ -16,6 +16,7 @@ void ui_shot_done_create(void);
 void ui_picker_create(void);
 void ui_editor_create(void);
 void ui_screensaver_create(void);
+void ui_scan_create(void);
 
 /** Tells the firmware where a tap asks to go. */
 void ui_nav(ui_nav_t target);

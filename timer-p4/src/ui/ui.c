@@ -7,6 +7,9 @@ lv_obj_t *ui_box(lv_obj_t *parent) {
   lv_obj_t *obj = lv_obj_create(parent);
   lv_obj_remove_style_all(obj);
   lv_obj_set_scrollable(obj, false);
+  // taps go through to the nearest clickable parent: a box inside a card mustn't swallow
+  // the card's tap (buttons and scrolled rows set it clickable again)
+  lv_obj_set_clickable(obj, false);
   lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
   return obj;
 }
@@ -50,6 +53,7 @@ void ui_init(void) {
   ui_picker_create();
   ui_editor_create();
   ui_screensaver_create();
+  ui_scan_create();
 }
 
 static ui_nav_cb_t nav_cb;

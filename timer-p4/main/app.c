@@ -5,6 +5,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "camera.h"
 #include "display.h"
 #include "esp_log.h"
 #include "esp_netif_sntp.h"
@@ -15,6 +16,7 @@
 #include "net.h"
 #include "nvs.h"
 #include "open_beans.h"
+#include "open_beans_scan.h"
 #include "secrets.h"
 #include "ui.h"
 
@@ -32,10 +34,26 @@ static open_beans_list_t beans;
 static int picked_id = -1; // Open Beans ids, so the pick survives reordering and restarts
 static int recipe_id = -1;
 // ON_AUTO: the screen the machine's state asks for (Ready, warm-up, brewing, ...);
-// the picker and the editor stay until left, or until the pump starts
-static enum { ON_AUTO, ON_PICKER, ON_EDITOR } showing;
+// the picker, the editor and the scan stay until left, or until the pump starts
+static enum { ON_AUTO, ON_PICKER, ON_EDITOR, ON_SCAN } showing;
 static int auto_screen = -1; // the timer_screen_t shown, -1 to draw it afresh
 #define PICKER_IDLE_MS (2 * 60 * 1000) // the picker or editor goes back after this long untouched
+
+// Scanning a new bag: the camera's live picture, the photo read by Open Beans, the bag
+// added. The camera runs only while the scan screen shows its picture.
+static ui_scan_t scan;
+static uint32_t camera_session; // the live picture's, 0 while the camera is off
+static uint32_t scan_job;       // the Open Beans request waited for, 0 for none
+static open_beans_found_t found;
+static int64_t reading_since; // ms
+static int added_id = -1;     // the bag just added, until the list has it
+static bool pick_unsaved;     // picked from a task that mustn't write to flash: saved in update()
+static int64_t added_at;      // ms
+#define ADDED_WAIT_MS 10000   // then Ready shows without waiting for the list any longer
+
+static int64_t now_ms(void) {
+  return esp_timer_get_time() / 1000;
+}
 
 static int find_bean(int id) {
   for (int i = 0; i < beans.count; i++) {
@@ -113,8 +131,178 @@ static void show_picker(void) {
   ui_show_picker(beans.beans, beans.count, find_bean(picked_id), synced);
 }
 
+static void camera_event(const camera_event_t *event);
+
+/** Shows the scan screen with the camera starting. */
+static void start_camera(void) {
+  memset(&scan, 0, sizeof(scan));
+  scan.state = UI_SCAN_STARTING;
+  camera_session = camera_preview_start(camera_event);
+  showing = ON_SCAN;
+  ui_show_scan(&scan);
+}
+
+/** The camera off and the request dropped: every way off the scan screen comes through here. */
+static void stop_scan(void) {
+  camera_preview_stop();
+  camera_session = 0;
+  open_beans_scan_cancel();
+  scan_job = 0;
+  added_id = -1;
+}
+
+static void show_scan_error(const char *title, const char *message) {
+  scan.state = UI_SCAN_ERROR;
+  snprintf(scan.title, sizeof(scan.title), "%s", title);
+  snprintf(scan.message, sizeof(scan.message), "%s", message);
+  ui_show_scan(&scan);
+  lv_display_trigger_activity(NULL); // the idle time counts from here
+}
+
+/** The bag is added and picked: on to Ready. */
+static void finish_add(void) {
+  stop_scan();
+  show_ready();
+}
+
+// from the scan task
+static void scanned(uint32_t job, bool ok, const open_beans_found_t *result, const char *title, const char *message) {
+  display_lock();
+  if (showing == ON_SCAN && job == scan_job && scan.state == UI_SCAN_READING) {
+    scan_job = 0;
+    if (ok) {
+      found = *result;
+      scan.state = UI_SCAN_RESULT;
+      snprintf(scan.brand, sizeof(scan.brand), "%s", found.brand);
+      snprintf(scan.name, sizeof(scan.name), "%s", found.name);
+      scan.shop_photo = found.shop_image_url[0] != '\0';
+      scan.message[0] = '\0';
+      ui_show_scan(&scan);
+      lv_display_trigger_activity(NULL);
+    } else {
+      show_scan_error(title, message);
+    }
+  }
+  display_unlock();
+}
+
+// from the add task, also when the scan screen was left meanwhile
+static void added(uint32_t job, bool ok, int bean_id, const char *message) {
+  display_lock();
+  bool waiting = showing == ON_SCAN && job == scan_job && scan.state == UI_SCAN_ADDING;
+  if (ok) {
+    // picked as if tapped on the picker; the list brings its recipes (none yet) and photo
+    picked_id = bean_id;
+    recipe_id = -1;
+    pick_unsaved = true;
+    apply_pick();
+    open_beans_refresh();
+    ESP_LOGI(TAG, "bag %d added and picked", bean_id);
+    if (waiting) {
+      added_id = bean_id;
+      added_at = now_ms();
+      if (find_bean(bean_id) >= 0) finish_add();
+    }
+  } else if (waiting) {
+    scan_job = 0;
+    scan.state = UI_SCAN_RESULT;
+    snprintf(scan.message, sizeof(scan.message), "%s", message);
+    ui_show_scan(&scan);
+    lv_display_trigger_activity(NULL);
+  }
+  display_unlock();
+}
+
+// from the camera task
+static void camera_event(const camera_event_t *event) {
+  display_lock();
+  bool current = showing == ON_SCAN && camera_session != 0 && event->session == camera_session;
+  switch (event->kind) {
+  case CAMERA_FRAME:
+    if (current && (scan.state == UI_SCAN_STARTING || scan.state == UI_SCAN_PREVIEW)) {
+      scan.image = event->image;
+      if (scan.state == UI_SCAN_STARTING) {
+        scan.state = UI_SCAN_PREVIEW;
+        ui_show_scan(&scan);
+      } else {
+        ui_scan_set_image(event->image);
+      }
+    }
+    break;
+  case CAMERA_PHOTO:
+    if (current && scan.state == UI_SCAN_TAKING) {
+      camera_session = 0; // the camera stopped itself
+      scan.state = UI_SCAN_READING;
+      scan.image = event->image;
+      scan.elapsed = 0;
+      reading_since = now_ms();
+      scan_job = open_beans_scan(event->jpeg, event->jpeg_size, scanned); // takes the JPEG over
+      if (scan_job) {
+        ui_show_scan(&scan);
+      } else {
+        show_scan_error("The scan didn't start", "Not enough memory, try again.");
+      }
+    } else {
+      free(event->jpeg);
+    }
+    break;
+  case CAMERA_FAILED:
+    if (current) {
+      camera_session = 0;
+      scan.image = NULL;
+      show_scan_error("The camera didn't work", event->error);
+    }
+    break;
+  }
+  display_unlock();
+}
+
+static void on_scan(ui_scan_action_t action) {
+  switch (action) {
+  case UI_SCAN_TAKE:
+    scan.state = UI_SCAN_TAKING;
+    camera_take_photo(camera_session);
+    break;
+  case UI_SCAN_ADD:
+    scan.state = UI_SCAN_ADDING;
+    scan.message[0] = '\0';
+    scan_job = open_beans_add(&found, added);
+    if (!scan_job) {
+      scan.state = UI_SCAN_RESULT;
+      snprintf(scan.message, sizeof(scan.message), "Not enough memory, try again.");
+      ui_show_scan(&scan);
+    }
+    break;
+  case UI_SCAN_RETAKE:
+    open_beans_scan_cancel();
+    scan_job = 0;
+    start_camera();
+    break;
+  case UI_SCAN_CANCEL:
+    stop_scan();
+    show_picker();
+    break;
+  }
+}
+
+/** Every 100 ms on the scan screen: the time spent reading, the wait for the added bag. */
+static void update_scan(void) {
+  if (scan.state == UI_SCAN_READING) {
+    uint32_t elapsed = (uint32_t)((now_ms() - reading_since) / 1000);
+    if (elapsed != scan.elapsed) {
+      scan.elapsed = elapsed;
+      ui_show_scan(&scan);
+    }
+  } else if (scan.state == UI_SCAN_ADDING && added_id >= 0 && now_ms() - added_at > ADDED_WAIT_MS) {
+    finish_add(); // the list didn't bring it (yet), Ready shows it once it does
+  }
+}
+
 static void on_nav(ui_nav_t target) {
   switch (target) {
+  case UI_NAV_SCAN:
+    start_camera();
+    break;
   case UI_NAV_PICKER:
     timer_dismiss_shot();
     open_beans_refresh();
@@ -130,6 +318,7 @@ static void on_nav(ui_nav_t target) {
     }
     break;
   default: // back, cancel, a tap on the screensaver
+    if (showing == ON_SCAN) stop_scan();
     showing = ON_AUTO;
     redraw();
     break;
@@ -210,6 +399,7 @@ static void beans_changed(void) {
   apply_pick();
   if (showing == ON_AUTO) redraw();
   if (showing == ON_PICKER && !same_bags) show_picker(); // not on every sync: it would reset the scrolling
+  if (showing == ON_SCAN && scan.state == UI_SCAN_ADDING && added_id >= 0 && find_bean(added_id) >= 0) finish_add();
   display_unlock();
 }
 
@@ -268,6 +458,10 @@ static bool update_clock(void) {
 static void update(lv_timer_t *timer) {
   static timer_screen_t screen = TIMER_READY;
   check_button(screen);
+  if (pick_unsaved) {
+    pick_unsaved = false;
+    store_pick();
+  }
   uint32_t inactive = lv_display_get_inactive_time(NULL);
   screen = timer_update(&model, inactive);
   bool changed = update_clock();
@@ -277,7 +471,11 @@ static void update(lv_timer_t *timer) {
   set_backlight(screen == TIMER_OFF ? 0 : screen == TIMER_SCREENSAVER ? (lit * 3 + 4) / 8 : lit);
 
   if (showing != ON_AUTO) {
-    if (screen != TIMER_BREWING && inactive < PICKER_IDLE_MS) return;
+    if (showing == ON_SCAN) update_scan();
+    // waiting for Open Beans isn't idling: those requests end on their own
+    bool waiting = showing == ON_SCAN && (scan.state == UI_SCAN_READING || scan.state == UI_SCAN_ADDING);
+    if (screen != TIMER_BREWING && (waiting || inactive < PICKER_IDLE_MS)) return;
+    if (showing == ON_SCAN) stop_scan(); // the camera off before anything else shows
     showing = ON_AUTO; // the pump started, or nobody touched it for a while
     auto_screen = -1;
   }
@@ -310,6 +508,7 @@ void app_start(void) {
   ui_set_recipe_cb(on_recipe);
   ui_set_grind_cb(on_grind);
   ui_set_save_cb(on_save);
+  ui_set_scan_cb(on_scan);
   timer_start();
   update(NULL);
   lv_timer_create(update, 100, NULL);

@@ -96,6 +96,7 @@ typedef enum {
   UI_NAV_EDITOR, // "Adjust recipe"
   UI_NAV_BACK,   // back or cancel on the picker and the editor
   UI_NAV_WAKE,   // a tap on the screensaver
+  UI_NAV_SCAN,   // "Scan a new bag" on the picker
 } ui_nav_t;
 typedef void (*ui_nav_cb_t)(ui_nav_t target);
 
@@ -145,6 +146,46 @@ void ui_editor_set_state(ui_save_state_t state);
 
 /** Idle screen: the Open Beans bean, the clock and the last shot, moved a little each minute. */
 void ui_show_screensaver(const ui_model_t *model);
+
+/** The camera picture on the scan screen: portrait, upright, RGB565, this size. */
+#define UI_SCAN_IMAGE_WIDTH 243
+#define UI_SCAN_IMAGE_HEIGHT 432
+
+/** Scanning a new bag, from the live picture to the bag added in Open Beans. */
+typedef enum {
+  UI_SCAN_STARTING, // the camera is powering up, no picture yet
+  UI_SCAN_PREVIEW,  // live picture, "Take photo"
+  UI_SCAN_TAKING,   // the photo is being taken
+  UI_SCAN_READING,  // Open Beans reads the label, the photo shown
+  UI_SCAN_RESULT,   // brand and name found, "Add bag"
+  UI_SCAN_ADDING,   // waiting for Open Beans to add it
+  UI_SCAN_ERROR,    // title and message, "Retake"
+} ui_scan_state_t;
+
+typedef struct {
+  ui_scan_state_t state;
+  const lv_image_dsc_t *image; // the live picture or the photo taken, NULL for none
+  uint32_t elapsed;            // s since reading started
+  char brand[48];              // what the scan read, as ui_bean_t holds it
+  char name[64];
+  bool shop_photo; // the roaster's photo was found and goes with the bag
+  char title[48];  // UI_SCAN_ERROR
+  char message[160]; // UI_SCAN_ERROR; on UI_SCAN_RESULT why adding failed, "" if it didn't
+} ui_scan_t;
+
+/** What a tap on the scan screen asks for. */
+typedef enum {
+  UI_SCAN_TAKE,   // the UI shows UI_SCAN_TAKING itself
+  UI_SCAN_ADD,    // the UI shows UI_SCAN_ADDING itself
+  UI_SCAN_RETAKE,
+  UI_SCAN_CANCEL,
+} ui_scan_action_t;
+typedef void (*ui_scan_cb_t)(ui_scan_action_t action);
+
+void ui_show_scan(const ui_scan_t *scan);
+/** Only the picture, for each frame of the live picture; image may be the one shown, redrawn. */
+void ui_scan_set_image(const lv_image_dsc_t *image);
+void ui_set_scan_cb(ui_scan_cb_t cb);
 
 void ui_set_recipe_cb(ui_recipe_cb_t cb);
 void ui_set_grind_cb(ui_grind_cb_t cb);

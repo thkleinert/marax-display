@@ -80,7 +80,16 @@ static void tap(int32_t x, int32_t y) {
   lv_indev_read(touch);
 }
 
-static const char *nav_names[] = {"picker", "editor", "back", "wake"};
+static const char *nav_names[] = {"picker", "editor", "back", "wake", "scan"};
+static const char *scan_actions[] = {"take", "add", "retake", "cancel"};
+
+static void picked(uint8_t index) {
+  printf("    bean picked: %u\n", (unsigned)index);
+}
+
+static void scan_action(ui_scan_action_t action) {
+  printf("    scan tap: %s\n", scan_actions[action]);
+}
 
 static void nav(ui_nav_t target) {
   printf("    tap asks for: %s\n", nav_names[target]);
@@ -221,6 +230,58 @@ static const lv_image_dsc_t *test_photo(uint32_t color) {
   return dsc;
 }
 
+/** A stand-in for the camera's picture: a kraft bag with a label held up in a kitchen,
+ * portrait like the live picture; dim and a little noisy like the sensor indoors. */
+static const lv_image_dsc_t *test_camera(void) {
+  enum { W = UI_SCAN_IMAGE_WIDTH, H = UI_SCAN_IMAGE_HEIGHT };
+  static uint16_t pixels[W * H];
+  static lv_image_dsc_t dsc;
+  if (dsc.data) return &dsc;
+  uint32_t seed = 12345;
+  for (int y = 0; y < H; y++) {
+    for (int x = 0; x < W; x++) {
+      // the wall behind: warm grey, lighter towards the top left where the lamp is
+      int r = 150 - (x + y) / 8, g = 138 - (x + y) / 8, b = 118 - (x + y) / 8;
+      if (y > 360) r -= 40, g -= 40, b -= 40; // the counter
+      // the bag, a little tilted: its left edge moves with y
+      int left = 40 + y / 24, right = 206 + y / 30;
+      bool bag = x >= left && x < right && y >= 70 && y < 400;
+      if (bag) {
+        int shade = 20 - (x - left) * 40 / (right - left);
+        r = 176 + shade, g = 140 + shade, b = 98 + shade; // kraft paper
+        if (y < 104) r -= 30, g -= 30, b -= 30;          // the rolled top
+        bool label = x >= left + 26 && x < right - 26 && y >= 170 && y < 318;
+        if (label) {
+          r = 236, g = 230, b = 214;
+          bool line1 = x >= left + 44 && x < right - 44 && y >= 196 && y < 214;
+          bool line2 = x >= left + 54 && x < right - 54 && y >= 232 && y < 242;
+          bool line3 = x >= left + 64 && x < right - 64 && y >= 256 && y < 264;
+          if (line1) r = g = b = 40;
+          if (line2 || line3) r = 150, g = 70, b = 50;
+        }
+      }
+      // fingers at the bag's lower left edge
+      int fx = x - (left - 6), fy = y - 330;
+      if (fx * fx / 4 + fy * fy / 9 < 220) r = 214, g = 160, b = 130;
+      seed = seed * 1103515245 + 12345;
+      int noise = (int)((seed >> 16) % 13) - 6;
+      r += noise, g += noise, b += noise;
+      r = r < 0 ? 0 : r > 255 ? 255 : r;
+      g = g < 0 ? 0 : g > 255 ? 255 : g;
+      b = b < 0 ? 0 : b > 255 ? 255 : b;
+      pixels[y * W + x] = (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+    }
+  }
+  dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+  dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+  dsc.header.w = W;
+  dsc.header.h = H;
+  dsc.header.stride = W * 2;
+  dsc.data_size = sizeof(pixels);
+  dsc.data = (const uint8_t *)pixels;
+  return &dsc;
+}
+
 int main(int argc, char **argv) {
   const char *out = argc > 1 ? argv[1] : "out";
 
@@ -238,6 +299,8 @@ int main(int argc, char **argv) {
   ui_init();
   ui_set_nav_cb(nav);
   ui_set_save_cb(save);
+  ui_set_scan_cb(scan_action);
+  ui_set_bean_cb(picked);
   int failed = 0;
 
   ui_model_t m = ready_model();
@@ -392,6 +455,11 @@ int main(int argc, char **argv) {
   ui_show_ready(&m);
   render();
   failed |= write_png(out, "ready-photo");
+  tap(515, 125); // the bag photo
+  tap(600, 135); // the name
+  tap(600, 240); // a recipe value: nothing
+  tap(620, 416); // Adjust recipe
+  printf("    (expected: picker, picker, editor)\n");
 
   // recipe editor, untouched and after a few taps on + (yield twice, grind once)
   m = ready_model();
@@ -426,6 +494,79 @@ int main(int argc, char **argv) {
   tap(346, 180); // IN +, ignored
   render();
   failed |= write_png(out, "editor-no-template");
+
+  // the picker scrolled to its end: the card that starts a scan
+  ui_show_picker(beans, 4, 1, "Synced just now");
+  lv_obj_update_layout(lv_screen_active());
+  lv_obj_scroll_to_x(lv_obj_get_child(lv_screen_active(), 1), 2000, LV_ANIM_OFF);
+  render();
+  failed |= write_png(out, "picker-scan");
+  tap(700, 240);
+  tap(700, 350);
+  printf("    (expected: scan twice)\n");
+  ui_show_picker(beans, 4, 1, "Synced just now");
+  render();
+  tap(380, 200); // on a bag's photo
+  tap(380, 350); // on its name
+  printf("    (expected: bean 1 twice)\n");
+
+  // scanning a bag: the camera starting, the live picture, reading, the result, errors
+  ui_scan_t scan = {.state = UI_SCAN_STARTING};
+  ui_show_scan(&scan);
+  render();
+  failed |= write_png(out, "scan-starting");
+  scan.state = UI_SCAN_PREVIEW;
+  scan.image = test_camera();
+  ui_show_scan(&scan);
+  render();
+  failed |= write_png(out, "scan-preview");
+  tap(600, 428); // Take photo: shows "taking" at once, a second tap does nothing
+  tap(600, 428);
+  render();
+  failed |= write_png(out, "scan-taking");
+  scan.state = UI_SCAN_READING;
+  scan.elapsed = 42;
+  ui_show_scan(&scan);
+  render();
+  failed |= write_png(out, "scan-reading");
+  scan.state = UI_SCAN_RESULT;
+  snprintf(scan.brand, sizeof(scan.brand), "Röstwerk");
+  snprintf(scan.name, sizeof(scan.name), "Ethiopia Guji Natural");
+  scan.shop_photo = true;
+  ui_show_scan(&scan);
+  render();
+  failed |= write_png(out, "scan-result");
+  snprintf(scan.brand, sizeof(scan.brand), "Rösterei Übersee");
+  snprintf(scan.name, sizeof(scan.name), "Kenya Kiambu AA Peaberry Washed, Light Roast for Filter");
+  scan.shop_photo = false;
+  snprintf(scan.message, sizeof(scan.message), "Couldn't reach Open Beans, try again.");
+  ui_show_scan(&scan);
+  render();
+  failed |= write_png(out, "scan-result-long");
+  tap(680, 428); // Add bag
+  render();
+  failed |= write_png(out, "scan-adding");
+  scan.state = UI_SCAN_ERROR;
+  scan.message[0] = '\0';
+  snprintf(scan.title, sizeof(scan.title), "Scanning isn't set up");
+  snprintf(scan.message, sizeof(scan.message),
+           "Open Beans doesn't scan bags for the display yet. It needs the display scan update and an "
+           "Anthropic API key.");
+  ui_show_scan(&scan);
+  render();
+  failed |= write_png(out, "scan-off");
+  snprintf(scan.title, sizeof(scan.title), "Couldn't read the label");
+  snprintf(scan.message, sizeof(scan.message),
+           "Hold the label flat towards the screen, a little further away, and try again.");
+  ui_show_scan(&scan);
+  render();
+  failed |= write_png(out, "scan-unreadable");
+  scan.image = NULL;
+  snprintf(scan.title, sizeof(scan.title), "The camera didn't start");
+  snprintf(scan.message, sizeof(scan.message), "failed at sensor init: ESP_ERR_TIMEOUT");
+  ui_show_scan(&scan);
+  render();
+  failed |= write_png(out, "scan-camera-failed");
 
   // screensaver
   m = ready_model();

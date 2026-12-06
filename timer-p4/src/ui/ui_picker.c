@@ -1,5 +1,5 @@
 // "Which bean are you grinding?": the open bags from Open Beans side by side, the one
-// picked now marked. Mockup artboard 6.
+// picked now marked, and at the end a card to scan a new bag. Mockup artboard 6.
 
 #include <stdio.h>
 #include <string.h>
@@ -19,7 +19,7 @@ typedef struct {
 
 static struct {
   lv_obj_t *screen;
-  lv_obj_t *synced, *list, *empty;
+  lv_obj_t *synced, *list, *empty, *scan;
   bag_card_t cards[UI_MAX_BEANS];
 } p;
 
@@ -72,6 +72,33 @@ static void create_card(bag_card_t *c, uint8_t index) {
   lv_label_set_long_mode(c->recipes, LV_LABEL_LONG_MODE_DOTS);
 }
 
+/** The last card in the row: scan a bag with the camera to add it. */
+static void create_scan_card(void) {
+  p.scan = ui_card(p.list, UI_COLOR_CARD, 20, 14);
+  lv_obj_set_size(p.scan, CARD_WIDTH, LV_PCT(100));
+  lv_obj_set_clickable(p.scan, true);
+  lv_obj_set_snappable(p.scan, true);
+  lv_obj_set_style_bg_color(p.scan, lv_color_hex(UI_COLOR_TILE), LV_STATE_PRESSED);
+  lv_obj_add_event_cb(p.scan, ui_nav_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)UI_NAV_SCAN);
+  ui_flex(p.scan, LV_FLEX_FLOW_COLUMN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 6);
+
+  // where the bag photo is on the others: the camera in a crema ring
+  lv_obj_t *tile = ui_card(p.scan, UI_COLOR_TILE, 12, 0);
+  lv_obj_set_size(tile, LV_PCT(100), BAG_HEIGHT);
+  lv_obj_set_style_margin_bottom(tile, 8, 0);
+  lv_obj_t *ring = ui_card(tile, UI_COLOR_CREMA, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_opa(ring, UI_OPA_TINT, 0);
+  lv_obj_set_size(ring, 84, 84);
+  lv_obj_center(ring);
+  lv_obj_center(ui_label(ring, &font_icons_32, UI_COLOR_CREMA, UI_ICON_CAMERA));
+
+  ui_caption(p.scan, "NEW BAG");
+  lv_obj_t *name = ui_label(p.scan, &font_inter_semibold_19, UI_COLOR_TEXT, "Scan a new bag");
+  lv_obj_set_size(name, LV_PCT(100), 52);
+  lv_obj_t *hint = ui_label(p.scan, &font_inter_medium_15, UI_COLOR_MUTED, "Hold its label up to the screen");
+  lv_obj_set_width(hint, LV_PCT(100));
+}
+
 void ui_picker_create(void) {
   p.screen = ui_screen_create();
 
@@ -93,18 +120,23 @@ void ui_picker_create(void) {
   lv_obj_set_width(p.list, LV_PCT(100));
   lv_obj_set_flex_grow(p.list, 1);
   lv_obj_set_scrollable(p.list, true);
+  lv_obj_set_clickable(p.list, true); // a drag between the cards scrolls too
   lv_obj_set_scroll_dir(p.list, LV_DIR_HOR);
   lv_obj_set_scroll_snap_x(p.list, LV_SCROLL_SNAP_START);
   lv_obj_set_scrollbar_mode(p.list, LV_SCROLLBAR_MODE_OFF);
   ui_flex(p.list, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 14);
   for (uint8_t i = 0; i < UI_MAX_BEANS; i++) create_card(&p.cards[i], i);
+  create_scan_card();
 
-  p.empty = ui_label(p.screen, &font_inter_semibold_19, UI_COLOR_MUTED,
-                     "No open bags in Open Beans.\nAdd one in the app, it shows up here within a minute.");
-  lv_obj_set_width(p.empty, LV_PCT(100));
-  lv_obj_set_style_text_align(p.empty, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_set_style_text_line_space(p.empty, 8, 0);
-  lv_obj_set_style_margin_top(p.empty, 120, 0);
+  // without bags, next to the scan card
+  p.empty = ui_label(p.list, &font_inter_semibold_19, UI_COLOR_MUTED,
+                     "No open bags in Open Beans yet.\n\nScan one here, or add it in the app: it shows up "
+                     "here within a minute.");
+  lv_obj_set_width(p.empty, 420);
+  lv_obj_set_style_text_line_space(p.empty, 6, 0);
+  lv_obj_set_style_margin_top(p.empty, 150, 0);
+  lv_obj_set_style_margin_left(p.empty, 16, 0);
+  lv_obj_set_snappable(p.empty, false); // a swipe mustn't snap the card out of view
 }
 
 /** "3 recipes · Espresso", "V60 · Filter": what the bean's recipes are for. */
@@ -135,7 +167,6 @@ static void describe_recipes(char *out, size_t size, const ui_bean_t *b) {
 void ui_show_picker(const ui_bean_t *beans, uint8_t count, int current, const char *synced) {
   if (count > UI_MAX_BEANS) count = UI_MAX_BEANS;
   lv_label_set_text(p.synced, synced ? synced : "");
-  ui_hide(p.list, count == 0);
   ui_hide(p.empty, count != 0);
   for (uint8_t i = 0; i < UI_MAX_BEANS; i++) {
     bag_card_t *c = &p.cards[i];
