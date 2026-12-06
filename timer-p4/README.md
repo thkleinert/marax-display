@@ -1,89 +1,8 @@
-# MaraX Timer for the 4.3" ESP32-P4 display
+# maraXcode Firmware
 
-Work in progress: the next version of the timer, on a 4.3" 800×480 IPS touch display
-with an ESP32-P4 (and an ESP32-C6 for WiFi). It keeps everything the OLED version does
-and adds the recipes of the bean you're grinding from
-[Open Beans](https://github.com/thkleinert/open-beans), including adjusting them after
-a shot. The screens follow the
-[mockups](https://claude.ai/artifact/Vf7nTAnb7ENR5xcea6Ysi4) (landscape).
-
-The ESP8266 version in [`../timer`](../timer) stays the working firmware until this one
-runs on the board.
-
-## The Screens
-
-<p align="center">
-  <img src="../docs/display/ready-photo.png" width="440" alt="Ready: coffee 93 °C in the brew range, steam, last shot and shots today; on the right the picked bean with its photo and the Espresso Double recipe" />&nbsp;
-  <img src="../docs/display/shot-slow.png" width="440" alt="Shot done: 33.1 s, 5.1 s slower than the 28 s recipe, with the last shots and a suggestion to grind one step coarser" />
-</p>
-
-**Ready** shows what the OLED did, the coffee temperature against the brew range, steam,
-the last shot and today's shots, and next to it the bean you're grinding, with its bag
-photo and the recipe's dose, yield, grind and time. **Shot done** judges the shot against
-the recipe's target time and, when it ran fast or slow, suggests a grind setting, saved
-back to Open Beans with one tap.
-
-<p align="center">
-  <img src="../docs/display/brewing.png" width="440" alt="Brewing: 21 s counting up, with the recipe's target zone on the bar" />&nbsp;
-  <img src="../docs/display/warmup.png" width="440" alt="Warm-up: time left from the learned warm-up time and the temperature curve so far" />
-</p>
-
-**Brewing** counts the shot up live against the recipe's target zone. **Warm-up** counts
-down from the warm-up time the timer has learned from earlier cold starts and draws the
-temperature curve so far.
-
-<p align="center">
-  <img src="../docs/display/picker-photos.png" width="440" alt="Bean picker: the open bags from Open Beans with their photos, the picked one marked" />&nbsp;
-  <img src="../docs/display/editor-changed.png" width="440" alt="Recipe editor: dose, yield, grind and time with steppers and Save" />
-</p>
-
-**Which bean are you grinding?** lists the open bags from Open Beans. Tap one, and Ready
-shows its recipes. **Adjust recipe** changes dose, yield, grind and time in the steps
-the recipe's template allows, and saves them to Open Beans.
-
-<p align="center">
-  <img src="../docs/display/scan-preview.png" width="440" alt="Scan a new bag: the camera's live picture in a portrait frame, what to do, Cancel and Take photo" />&nbsp;
-  <img src="../docs/display/scan-result.png" width="440" alt="Found on the label: the brand and name Open Beans read, with the roaster's photo, Cancel, Retake and Add bag" />
-</p>
-
-**Scan a new bag**, the last card on the picker, shows the camera's live picture: hold
-the bag's label up to the screen and take a photo. Open Beans reads brand and name from
-it and looks for the roaster's photo (up to two and a half minutes), and **Add bag**
-adds it as an open bag there and picks it here.
-
-<p align="center">
-  <img src="../docs/display/settling.png" width="440" alt="Settling: coffee 98 °C above the brew range" />&nbsp;
-  <img src="../docs/display/screensaver.png" width="440" alt="Screensaver: a glowing coffee bean, the clock, the last shot and today's count" />
-</p>
-
-Out of the brew range, after a shot or steaming, the screen shows only the temperature
-on its way back. After 15 minutes without the pump or a tap, the screensaver dims the display; after
-10 minutes without data from the machine, it goes dark.
-
-The pictures come from the simulator ([below](#see-the-screens-without-the-board)), with
-drawn stand-ins for the bag photos.
-
-## Status
-
-- [x] All screens in LVGL 9, rendered on a PC: Ready, warm-up, out of the brew range,
-      brewing, shot done, bean picker, recipe editor, screensaver
-- [x] Board bring-up: display, touch, WiFi through the C6 and updates over WiFi run on the
-      board; the machine's serial line and the reed switch are read on the real machine
-- [ ] A real shot timed and counted on the display (the flush and warm-up are, so far)
-- [x] Machine and warm-up logic from `../timer` (`main/timer_logic.cpp`): status, warm-up
-      with its curve, shot detection and counter, screensaver, display off, and the
-      timer's web page at `http://marax-display.local/` with the same API
-- [x] Bag photos on the picker and the Ready screen, as 240 px PNG thumbnails from Open
-      Beans (`?size=240`, [open-beans#5](https://github.com/thkleinert/open-beans/pull/5)),
-      decoded with LVGL's lodepng
-- [x] Open Beans: the open bags and recipes, polled every minute; edited recipes and taken
-      grind suggestions are saved back ([display API](https://github.com/thkleinert/open-beans/pull/2)).
-      The picked bean is kept across restarts; the clock comes from NTP (`TIMEZONE` in secrets.h)
-- [x] Scanning a new bag: the camera's live picture at 5 frames a second, the photo, and
-      the result on the display
-- [ ] Scanning end to end: needs `POST /api/display/scan` and `/api/display/beans` in Open
-      Beans ([open-beans#6](https://github.com/thkleinert/open-beans/pull/6)); until then the
-      display says scanning isn't set up
+The firmware for the Guition JC4880P443C, on ESP-IDF 6.1 and LVGL 9. What it does,
+the wiring, building and flashing are in the [main README](../README.md); this page has
+the details of the board and the code.
 
 ## The Board
 
@@ -151,49 +70,27 @@ Sources: the panel's init sequence is from ESPHome's
 the C6 pins from [Guition's board files](https://github.com/Guition-JC/Guition/tree/main/components/board/guition_boards/jc4880p443),
 and the pin map from a [schematic-traced reference](https://github.com/alexex1993/mcu-skills/blob/main/skills/esp32/esp32p4-jc4880p443/reference/board-hardware.md).
 
-## Build and Flash
+## Status
 
-Needs [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/latest/esp32p4/get-started/)
-6.1. Revision v3 of the P4 needs a fix for MIPI-DSI timing that came to the 6.1 branch
-after the v6.1.1 release, so use the branch at the commit this firmware is built with:
-
-```bash
-git clone --branch release/v6.1 https://github.com/espressif/esp-idf.git ~/esp/esp-idf-v6.1
-cd ~/esp/esp-idf-v6.1 && git checkout 1c8a2feb81 && git submodule update --init --recursive
-./install.sh esp32p4
-```
-
-Copy `secrets.h.example` to `secrets.h` and fill it in. Then, in `timer-p4/`:
-
-```bash
-. ~/esp/esp-idf-v6.1/export.sh
-idf.py build
-```
-
-The component versions are pinned in `dependencies.lock`, so every machine builds the
-same thing. The same steps work on a Mac (Apple Silicon included, no Rosetta).
-
-**The first time, over USB.** Use the USB-C port marked full speed (the P4's own USB
-serial; the other one only powers the board). On Linux, name the port by its id so
-nothing else on the machine gets flashed:
-
-```bash
-idf.py -p /dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_* flash monitor
-```
-
-On a Mac the port is `/dev/cu.usbmodem…`.
-
-**After that, over WiFi.** The first flash sets up two app slots. Each later build goes
-over the network:
-
-```bash
-idf.py build && ../tools/ota-p4.sh
-```
-
-It posts the build to `http://marax-display.local/ota` with `OTA_PASSWORD`. The display
-restarts into it, and if the new build doesn't reach the network within 90 seconds, it
-goes back to the previous one by itself. `http://marax-display.local/diag` shows the
-running version.
+- [x] All screens in LVGL 9, rendered on a PC: Ready, warm-up, out of the brew range,
+      brewing, shot done, bean picker, recipe editor, screensaver
+- [x] Board bring-up: display, touch, WiFi through the C6 and updates over WiFi run on the
+      board; the machine's serial line and the reed switch are read on the real machine
+- [ ] A real shot timed and counted on the display (the flush and warm-up are, so far)
+- [x] Machine and warm-up logic of the ESP8266/OLED version (`main/timer_logic.cpp`): status, warm-up
+      with its curve, shot detection and counter, screensaver, display off, and the
+      timer's web page at `http://marax-display.local/` with the same API
+- [x] Bag photos on the picker and the Ready screen, as 240 px PNG thumbnails from Open
+      Beans (`?size=240`, [open-beans#5](https://github.com/thkleinert/open-beans/pull/5)),
+      decoded with LVGL's lodepng
+- [x] Open Beans: the open bags and recipes, polled every minute; edited recipes and taken
+      grind suggestions are saved back ([display API](https://github.com/thkleinert/open-beans/pull/2)).
+      The picked bean is kept across restarts; the clock comes from NTP (`TIMEZONE` in secrets.h)
+- [x] Scanning a new bag: the camera's live picture at 5 frames a second, the photo, and
+      the result on the display
+- [ ] Scanning end to end: needs `POST /api/display/scan` and `/api/display/beans` in Open
+      Beans ([open-beans#6](https://github.com/thkleinert/open-beans/pull/6)); until then the
+      display says scanning isn't set up
 
 ## Layout
 
@@ -203,7 +100,9 @@ main/              the firmware: board.c (panel, touch, backlight), display.c (L
                    timer_logic.cpp (status, warm-up, shots), machine_link.cpp
                    (serial line, reed switch), open_beans.c (display API), open_beans_scan.c
                    (scanning and adding a bag), camera.c (still and live picture), app.c
-                   (what the screens show, what taps do), main.c
+                   (what the screens show, what taps do), main.c, web_page.h (the page itself)
+src/machine.h      the serial-line parser (test/machine_test.cpp)
+src/warmup.h       the end of the warm-up (test/warmup_test.cpp)
 src/ui/            the screens, plain C on LVGL 9, shared by the firmware and sim/
   ui.h             the model the firmware fills and the calls to show screens
   ui_theme.h       colours, icons and small builders
@@ -221,31 +120,23 @@ src/ui/            the screens, plain C on LVGL 9, shared by the firmware and si
   img_bean.c       generated by tools/make-bean.py, don't edit
   fonts/           generated by tools/make-fonts.sh, don't edit
 src/shot_rules.*   target zone, verdict and grind suggestion (test/shot_rules_test.cpp)
-../sim/            renders the screens to PNG on a PC
-../tools/make-fonts.sh
 ```
 
-## See the Screens Without the Board
+## How the Screens Are Driven
 
-```bash
-make -C sim -j4        # downloads LVGL once, builds, writes sim/out/*.png
-```
-
-Needs a C compiler, make, curl and tar; no display, SDL or Arduino. The sample data
-lives in [`../sim/main.c`](../sim/main.c), which also taps the touch screen where a
-scene needs it, such as the editor after a few presses of +.
-
-The pictures above are these, put into a drawing of the display (needs Pillow):
-
-```bash
-python3 tools/bezel.py sim/out docs/display ready-photo shot-slow brewing warmup \
-  picker-photos editor-changed settling screensaver scan-preview scan-result
-```
+The screens only draw a `ui_model_t` (`src/ui/ui.h`) that `main/app.c` fills from the
+timer logic and Open Beans. The same code renders in the [simulator](../README.md#simulator-and-tests).
 
 Taps don't change screens on their own: the UI reports where a tap asks to go
 (`ui_set_nav_cb`), a picked bean (`ui_set_bean_cb`), an edited recipe (`ui_set_save_cb`),
 a grind suggestion taken (`ui_set_grind_cb`) or a tap on the scan screen (`ui_set_scan_cb`),
 and the firmware decides what to show.
+
+**Without Open Beans** (`OPEN_BEANS_URL` empty), `open_beans_enabled()` is false:
+`open_beans_start` starts no task, the scan and save calls return at once and make no
+requests, and `/diag` says Open Beans isn't set up. `app.c` sets `model.open_beans` to
+false, so Ready hides the bean card and shows the default target zone instead, the
+brewing screen names that zone, and `on_nav` ignores the picker and the scan.
 
 ## Fonts
 
@@ -260,7 +151,4 @@ tools/make-fonts.sh
 The screensaver's bean and its glow are drawn by `python3 tools/make-bean.py` (no
 dependencies) as anti-aliased images.
 
-- [Space Grotesk](https://github.com/floriankarsten/space-grotesk) by Florian Karsten,
-  SIL Open Font License 1.1
-- [Inter](https://github.com/rsms/inter) by Rasmus Andersson, SIL Open Font License 1.1
-- [Lucide](https://lucide.dev) icons, ISC License
+The fonts' licenses are listed under [Credits and Licenses](../README.md#credits-and-licenses).

@@ -38,7 +38,7 @@ static const int WARMUP_START_READINGS = 3; // readings whose median decides on 
 static const int64_t HISTORY_INTERVAL = 10000;
 static const int HISTORY_SAMPLES = 360; // 360 * 10 s: the last hour
 static const int RECENT_SHOTS = 10;
-static const uint32_t INITIAL_SHOT_COUNT = 0; // until the ESP8266's count is carried over on the web page
+static const uint32_t INITIAL_SHOT_COUNT = 0; // set the machine's count on the web page
 
 static MachineData machine;
 static bool data_valid;
