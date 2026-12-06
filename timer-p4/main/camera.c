@@ -52,19 +52,20 @@ static const char *TAG = "camera";
 #define AE_TARGET 105    // mean luma (0-255) to aim for
 #define AE_ROUNDS 12
 
-// The OV02C10's 2-lane RAW10 1920x1080 mode for a 24 MHz input clock, taken from Espressif's
-// esp_cam_sensor driver (ov02c10_settings.h, as published in
+// The OV02C10's 2-lane RAW10 1920x1080 mode for a 24 MHz input clock, taken from an unreleased
+// version of Espressif's esp_cam_sensor driver (ov02c10_settings.h, as published in
 // github.com/verlab/presenca_carteirinha_ufmg include/camera/ov02c10_init_regs.h and
 // github.com/sullb/esphome-p4-csi-camera). Bayer order GBRG with these window offsets. The
 // software reset before it and stream on after it are written separately. The table is
-// under the Apache License 2.0, see licenses/Apache-2.0.txt at the top of the repository.
-//
-// SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
-// SPDX-License-Identifier: Apache-2.0
+// under the Apache License 2.0, see licenses/Apache-2.0.txt at the top of the repository;
+// the rest of this file is under the MIT License like the rest of the project.
 typedef struct {
   uint16_t reg;
   uint8_t val;
 } reg_t;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+// SPDX-SnippetLicenseConcluded: Apache-2.0
 static const reg_t mode_1080p[] = {    {0x0301, 0x08}, {0x0303, 0x06}, {0x0304, 0x01}, {0x0305, 0x90}, {0x0313, 0x40}, {0x031c, 0x4f},
     {0x3016, 0x32}, {0x301b, 0xf0}, {0x3020, 0x97}, {0x3021, 0x23}, {0x3022, 0x01}, {0x3026, 0xb4},
     {0x3027, 0xf1}, {0x303b, 0x00}, {0x303c, 0x4f}, {0x303d, 0xe6}, {0x303e, 0x00}, {0x303f, 0x03},
@@ -104,6 +105,7 @@ static const reg_t mode_1080p[] = {    {0x0301, 0x08}, {0x0303, 0x06}, {0x0304, 
     {0x5080, 0x40}, {0x5181, 0x2b}, {0x5202, 0xa3}, {0x5206, 0x01}, {0x5207, 0x00}, {0x520a, 0x01},
     {0x520b, 0x00}, {0x4f00, 0x01},
 };
+// SPDX-SnippetEnd
 
 static SemaphoreHandle_t busy; // one user of the camera at a time: /camera.jpg or the scan screen
 static SemaphoreHandle_t frame_done;
@@ -720,14 +722,8 @@ void camera_describe(char *text, size_t size) {
     snprintf(text, size, "camera: off (only used to scan bags for Open Beans)\n");
     return;
   }
-  snprintf(text, size,
-           "camera capture (GET /camera.jpg): %s\ncamera preview (scan screen): %s\n"
-           "PSRAM free %u KB, largest block %u KB; internal RAM free %u KB, largest block %u KB, lowest %u KB\n",
-           last, last_preview, (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
-           (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) / 1024),
-           (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
-           (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
-           (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
+  snprintf(text, size, "camera capture (GET /camera.jpg): %s\ncamera preview (scan screen): %s\n", last,
+           last_preview);
 }
 
 void camera_register(httpd_handle_t server) {

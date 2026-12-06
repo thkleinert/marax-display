@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "esp_app_desc.h"
+#include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -40,7 +41,7 @@ static esp_err_t status_get(httpd_req_t *req) {
   const esp_app_desc_t *app = esp_app_get_description();
   const esp_partition_t *running = esp_ota_get_running_partition();
   static char text[4096]; // the server handles one request at a time
-  int used = snprintf(text, sizeof(text), "maraXcode display %s\nbuilt %s %s\nrunning from %s\nup %lld s\n", app->version,
+  int used = snprintf(text, sizeof(text), "MaraX Display %s\nbuilt %s %s\nrunning from %s\nup %lld s\n", app->version,
            app->date, app->time, running->label, esp_timer_get_time() / 1000000);
   used += strlen(text + used);
   if ((size_t)used < sizeof(text)) {
@@ -57,6 +58,16 @@ static esp_err_t status_get(httpd_req_t *req) {
   }
   if ((size_t)used < sizeof(text)) {
     camera_describe(text + used, sizeof(text) - used);
+    used += strlen(text + used);
+  }
+  if ((size_t)used < sizeof(text)) {
+    snprintf(text + used, sizeof(text) - used,
+             "PSRAM free %u KB, largest block %u KB; internal RAM free %u KB, largest block %u KB, lowest %u KB\n",
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
+             (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) / 1024),
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
     used += strlen(text + used);
   }
   if ((size_t)used < sizeof(text)) open_beans_scan_describe(text + used, sizeof(text) - used);
