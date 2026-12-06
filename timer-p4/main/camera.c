@@ -347,6 +347,19 @@ out:
 #undef STEP
 }
 
+/**
+ * The sensor sits turned and mirrored against the screen: turns the frame upright for
+ * someone facing the display. The result is portrait, CAM_HEIGHT wide and CAM_WIDTH high
+ * (a transverse: mirrored along the anti-diagonal).
+ */
+static void upright(const uint16_t *in, uint16_t *out) {
+  for (int r = 0; r < CAM_WIDTH; r++) {
+    const uint16_t *column = in + (CAM_WIDTH - 1 - r);
+    uint16_t *row = out + (size_t)r * CAM_HEIGHT;
+    for (int c = 0; c < CAM_HEIGHT; c++) row[c] = column[(size_t)(CAM_HEIGHT - 1 - c) * CAM_WIDTH];
+  }
+}
+
 static esp_err_t encode(const uint8_t *frame, uint8_t **jpeg, size_t *size) {
   jpeg_encoder_handle_t encoder;
   jpeg_encode_engine_cfg_t engine = {.timeout_ms = 2000};
@@ -357,8 +370,8 @@ static esp_err_t encode(const uint8_t *frame, uint8_t **jpeg, size_t *size) {
   esp_err_t err = ESP_ERR_NO_MEM;
   if (out) {
     jpeg_encode_cfg_t config = {
-        .width = CAM_WIDTH,
-        .height = CAM_HEIGHT,
+        .width = CAM_HEIGHT, // portrait, see upright()
+        .height = CAM_WIDTH,
         .src_type = JPEG_ENCODE_IN_FORMAT_RGB565,
         .sub_sample = JPEG_DOWN_SAMPLING_YUV422,
         .image_quality = 90,
@@ -390,11 +403,23 @@ static esp_err_t camera_get(httpd_req_t *req) {
   uint8_t *frame = jpeg_alloc_encoder_mem(CAM_BYTES, &in_mem, &frame_size);
   esp_err_t err = frame ? capture(frame, info, sizeof(info)) : ESP_ERR_NO_MEM;
   if (!frame) snprintf(info, sizeof(info), "no memory for the frame");
+  uint8_t *turned = NULL;
   if (err == ESP_OK) {
-    err = encode(frame, &jpeg, &jpeg_size);
+    turned = jpeg_alloc_encoder_mem(CAM_BYTES, &in_mem, &frame_size);
+    if (!turned) {
+      err = ESP_ERR_NO_MEM;
+      snprintf(info, sizeof(info), "no memory to turn the frame");
+    }
+  }
+  if (err == ESP_OK) {
+    upright((const uint16_t *)frame, (uint16_t *)turned);
+    free(frame);
+    frame = NULL;
+    err = encode(turned, &jpeg, &jpeg_size);
     if (err != ESP_OK) snprintf(info, sizeof(info), "JPEG encoding failed: %s", esp_err_to_name(err));
   }
   free(frame);
+  free(turned);
   uint32_t ms = (esp_timer_get_time() - start) / 1000;
   snprintf(last, sizeof(last), "%s at %lld s: %s; %lu frames, %lu CSI errors (0x%02lX), %lu ms, JPEG %u bytes",
            err == ESP_OK ? "ok" : "FAILED", esp_timer_get_time() / 1000000, info, frames_seen, csi_errors,
