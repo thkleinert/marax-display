@@ -239,7 +239,8 @@ anything:
    of the machine and put the bottom plate back on. Don't trap the leads under the plate
    or its feet, and keep their free ends apart: two ends touching can short a supply.
 3. Plug it in, switch it on, and measure at the free ends of the leads (DC volts),
-   touching one lead end at a time. Never probe inside the open machine while it is plugged in.
+   touching one lead end at a time. Never probe inside the open machine while it is
+   plugged in.
    - GND: put the black probe on a candidate pin. It is GND when no other pin reads
      negative against it, the supply pins read a steady ~5 V or ~12 V, and TX
      fluctuates. Continuity to the chassis may help, but the control unit's ground
