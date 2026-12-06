@@ -1,6 +1,6 @@
 // MaraX Display on the ESP32-P4: screens from src/ui on the Guition JC4880P443C, WiFi
 // through its ESP32-C6, updates over WiFi, the open bags and recipes from Open Beans and
-// the machine's temperatures. The warm-up and shot logic is still to be ported (app.c).
+// the machine's temperatures, warm-up and shots (machine_link.cpp, timer_logic.cpp, app.c).
 
 #include "board.h"
 #include "app.h"
