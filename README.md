@@ -188,7 +188,7 @@ updates.
 Prices are rough, in euros, from the usual online shops; small parts often come only in
 packs.
 
-| Part | Qty | For | ≈ € |
+| Part | Qty | For | Price&nbsp;(€) |
 |---|:-:|---|--:|
 | **Guition JC4880P443C**, `_I_W_Y` variant | 1 | the display | 40 |
 | USB-C power supply (5 V, 2 A or more) and cable | 1 | power | 10 |
@@ -210,7 +210,7 @@ packs.
 
 Optional, for mounting and tidying up:
 
-| Part | Qty | For | ≈ € |
+| Part | Qty | For | Price&nbsp;(€) |
 |---|:-:|---|--:|
 | M2 standoffs, male–female, 10–15 mm | 4 | spacing the display off the wall | 3 |
 | M2 × 5 mm screws and M2 washers | 4 each | fixing the hanger plates to the standoffs | 2 |
