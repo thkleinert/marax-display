@@ -40,7 +40,7 @@ static void create(lv_obj_t *slot, lv_obj_t *corner) {
   ui_flex(card, LV_FLEX_FLOW_COLUMN, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, 0);
 
   lv_obj_t *head = ui_box(card);
-  ui_flex(head, LV_FLEX_FLOW_COLUMN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 0);
+  ui_flex(head, LV_FLEX_FLOW_COLUMN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 10);
   s.caption = ui_caption(head, "");
   lv_obj_t *row = ui_box(head);
   s.row = row;
