@@ -289,13 +289,14 @@ pws.forEach(p => p.addEventListener('input', () => pws.forEach(q => q.value = p.
 async function post(path, body) {
   body.set('password', pws[0].value);
   const response = await fetch(path, { method: 'POST', body });
-  return [response.ok, await response.text()];
+  return [response.ok, await response.text(), response.status];
 }
 document.querySelectorAll('#settings form').forEach(form => form.addEventListener('submit', async e => {
   e.preventDefault();
-  const [ok, text] = await post(form.dataset.path, new URLSearchParams(new FormData(form)));
+  const [ok, text, status] = await post(form.dataset.path, new URLSearchParams(new FormData(form)));
   form.nextElementSibling.textContent = text;
-  if (form.dataset.path === '/api/settings') loadSettings(); // also when set but not stored
+  // 500 is set but not stored; a refused save keeps what was typed next to its error
+  if (form.dataset.path === '/api/settings' && (ok || status === 500)) loadSettings();
   if (ok) { pollStatus(); pollHistory(); }
 }));
 
