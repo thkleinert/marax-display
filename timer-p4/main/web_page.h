@@ -117,7 +117,7 @@ footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 2
       <div class="sub"></div>
       <div class="label">Steam minimum (°C, empty or 0 for off)</div>
       <form data-path="/api/brew-range">
-        <input name="steam_min" id="steamMin" type="number" min="0" inputmode="numeric" placeholder="off">
+        <input name="steam_min" id="steamMin" type="number" min="0" max="150" inputmode="numeric" placeholder="off">
         <button>Save</button>
       </form>
       <div class="sub"></div>
