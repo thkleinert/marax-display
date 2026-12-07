@@ -365,7 +365,7 @@ static void editor_saved(bool ok, int id, const ui_recipe_t *stored) {
   display_lock();
   if (ok) take_stored(id, stored);
   if (id == editor_id) editor_saving = false;
-  if (showing == ON_EDITOR) ui_editor_set_state(ok ? UI_SAVE_IDLE : UI_SAVE_FAILED);
+  if (showing == ON_EDITOR && id == editor_id) ui_editor_set_state(ok ? UI_SAVE_IDLE : UI_SAVE_FAILED);
   display_unlock();
 }
 
