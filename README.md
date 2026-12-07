@@ -5,9 +5,20 @@ display. It reads the machine's serial line for the coffee and steam temperature
 you when the heat exchanger has settled in the brew range, counts down the warm-up after
 switching on, and times every shot from a reed switch on the pump. It also shows the
 bean you're grinding with its recipes, judges each shot against the recipe and suggests
-the next grind setting. The beans come from [Open Beans](https://github.com/thkleinert/open-beans),
-with bag photos, or are stored on the display and edited on its web page. Over WiFi it
-serves a small live web page and takes firmware updates. No cloud, no app.
+the next grind setting. Over WiFi it serves a small live web page and takes firmware
+updates. No cloud, no app.
+
+The beans come from one of two places:
+
+- **[Open Beans][open-beans]**, a separate open-source coffee tracker for single dosers
+  by the same author. It keeps every open bag with a photo and one recipe (dose, yield,
+  grind, time) per brew style, runs serverless on Cloudflare's free tier, and installs
+  on a phone like an app. Connected to it, the display shows the bag photos, saves
+  recipe changes back, and can scan a new bag's label with its camera.
+- **The display itself**, if you don't run [Open Beans][open-beans]: up to 12 bags with
+  their recipes, added on the display's web page, without photos or scanning.
+
+[open-beans]: https://github.com/thkleinert/open-beans
 
 <p align="center">
   <img src="docs/display/ready-photo.png" width="440" alt="Ready: coffee 93 °C in the brew range, steam, last shot and shots today; on the right the picked bean with its photo and the Espresso Double recipe" />&nbsp;
@@ -62,17 +73,18 @@ starts and draws the temperature curve so far.
 **Which bean are you grinding?** opens with a tap on the bean and lists the open bags.
 Tap one, and Ready shows its recipes. **Adjust recipe** changes dose, yield, grind and
 time in the steps the recipe's template allows (for beans stored on the display: 0.1 g,
-0.5 g, 0.5 and 1 s), and saves them to Open Beans or the display.
+0.5 g, 0.5 and 1 s), and saves them to [Open Beans][open-beans] or the display.
 
 <p align="center">
   <img src="docs/display/scan-preview.png" width="440" alt="Scan a new bag: the camera's live picture in a portrait frame, what to do, Cancel and Take photo" />&nbsp;
   <img src="docs/display/scan-result.png" width="440" alt="Found on the label: the brand and name Open Beans read, with the roaster's photo, Cancel, Retake and Add bag" />
 </p>
 
-**Scan a new bag**, the last card on the picker with Open Beans, shows the camera's live picture: hold
-the bag's label up to the screen and take a photo. Open Beans reads brand and name from
-it and looks for the roaster's photo (up to two and a half minutes), and **Add bag**
-adds it as an open bag there and picks it here.
+**Scan a new bag**, the last card on the picker with [Open Beans][open-beans], shows
+the camera's live picture: hold the bag's label up to the screen and take a photo.
+[Open Beans][open-beans] reads brand and name from it and looks for the roaster's photo
+(up to two and a half minutes), and **Add bag** adds it as an open bag there and picks it
+here.
 
 <p align="center">
   <img src="docs/display/settling.png" width="440" alt="Settling: coffee 98 °C above the brew range" />&nbsp;
@@ -90,15 +102,12 @@ side steps the brightness through 100, 60 and 30 %.
   <img src="docs/display/ready-no-beans.png" width="440" alt="Ready without beans yet: the coffee temperature across the whole width, the 25–35 s target zone, and where to add beans: http://marax-display.local" />
 </p>
 
-**Without Open Beans** the beans and recipes are stored on the display and added on its
-web page. They work like the ones from Open Beans, without bag photos (the bag shows in
-a colour) and without scanning. Until the first bag is added, Ready (with the widget on
-Automatic or Bean) gives the coffee card the whole width, shows the 25–35 s target zone and the web page's address. See
+**Without [Open Beans][open-beans]** the beans and recipes are stored on the display and
+added on its web page. They work the same, without bag photos (the bag shows in a
+colour, on Ready and in the picker) and without scanning. Until the first bag is added,
+Ready (with the widget on Automatic or Bean) gives the coffee card the whole width and
+shows the 25–35 s target zone and the web page's address. See
 [Beans and Recipes](#beans-and-recipes).
-
-<p align="center">
-  <img src="docs/display/picker-local.png" width="440" alt="Bean picker with beans stored on the display: the bags in their colours, no sync line" />
-</p>
 
 The pictures come from the [simulator](#simulator-and-tests), with drawn stand-ins for
 the bag photos.
@@ -119,11 +128,6 @@ page under **Settings**, or swipe sideways across the right half to step through
 beans yet). Until one is chosen, it's Bean. The recent shots are kept in memory
 only, so after a restart the bars and the average start again. Brewing and Shot done
 show the recipe whichever widget is chosen.
-
-<p align="center">
-  <img src="docs/display/ready-shots-no-clock.png" width="440" alt="Shots widget before the clock is known: 0 shots since start, no shots since the display started, the last shot 28 s from earlier" />&nbsp;
-  <img src="docs/display/ready-clock-no-clock.png" width="440" alt="Clock widget before the clock is known: a dash, waiting for the time from the network" />
-</p>
 
 The clock comes from the network (NTP, `pool.ntp.org`), in the time zone set on the web
 page (Central European time by default). Until the display has the time, Shots counts
@@ -184,25 +188,38 @@ updates.
 Prices are rough, in euros, from the usual online shops; small parts often come only in
 packs.
 
-| Qty | Part | For | Notes | ≈ € |
-|---|---|---|---|---|
-| 1 | **Guition JC4880P443C**, the `_I_W_Y` variant | the display | ESP32-P4 with 16 MB flash and 32 MB PSRAM, a 4.3" 480×800 IPS panel (ST7701S, MIPI-DSI) with GT911 touch, an ESP32-C6 for WiFi, and an OV02C10 camera (only used for scanning bags into Open Beans, off without it). The firmware shows its screens landscape. | 40 |
-| 1 | USB-C power supply, 5 V, at least 2 A, and a USB-C cable | power | into the display's USB-C port | 10 |
-| 1 | Reed switch, **normally open** | pump detection | glued to the pump's housing. The firmware expects normally open: GPIO50 has the internal pull-up, and a closed switch (low) means the pump runs. A normally-closed one would read as a pump that never stops. | 1 |
-| 1 + 1 | 1 kΩ and 2 kΩ resistor, ¼ W | the divider on the machine's TX line | | 1 |
-| ~15 | Dupont jumper wires, female–female | machine and reed switch to the display, and six for measuring the machine's pins | | 3 |
-| 1 | Male pin header strip, 2.54 mm | joining two female ends, or building the [divider into the cable](#building-the-divider-into-the-cable) | single pins snap off the strip | 1 |
-| 1 set | Heat shrink tubing, 2:1: 4.8 mm and 12.7 mm | 4.8 mm over each joint, 12.7 mm as an outer tube over the whole joint | | 5 |
+| Part | Qty | For | ≈ € |
+|---|:-:|---|--:|
+| **Guition JC4880P443C**, `_I_W_Y` variant | 1 | the display | 40 |
+| USB-C power supply (5 V, 2 A or more) and cable | 1 | power | 10 |
+| Reed switch, **normally open** | 1 | pump detection | 1 |
+| Resistors, ¼ W: 1 kΩ and 2 kΩ | 1 each | the divider on the machine's TX line | 1 |
+| Dupont jumper wires, female–female | ~15 | the cable, and measuring the machine's pins | 3 |
+| Male pin header strip, 2.54 mm | 1 | joining wires, the [divider in the cable](#building-the-divider-into-the-cable) | 1 |
+| Heat shrink tubing, 2:1, 4.8 mm and 12.7 mm | 1 set | covering the joints | 5 |
+
+- **The display:** an ESP32-P4 with 16 MB flash and 32 MB PSRAM, a 4.3" 480×800 IPS
+  panel (ST7701S, MIPI-DSI) with GT911 touch, an ESP32-C6 for WiFi, and an OV02C10
+  camera, used only for scanning bags into [Open Beans][open-beans]. The firmware shows
+  its screens landscape.
+- **The reed switch** must be normally open. GPIO50 has the internal pull-up, and a
+  closed switch (low) means the pump runs, so a normally closed one would read as a pump
+  that never stops.
+- **The heat shrink:** 4.8 mm over each joint, 12.7 mm as an outer tube over the whole
+  joint.
 
 Optional, for mounting and tidying up:
 
-| Qty | Part | For | Notes | ≈ € |
-|---|---|---|---|---|
-| 4 | M2 standoffs, male–female, 10–15 mm | spacing the display off the wall | The display's mounting holes take M2 screws. The standoff's male stud must not be longer than the original screws' thread. | 3 |
-| 4 + 4 | M2 × 5 mm screws and M2 washers | fixing the hanger plates to the standoffs | | 2 |
-| 2 | Keyhole hanger plates | hanging it on two nails | | 2 |
-| 2 | Small rubber bumpers | the two lower standoffs, so they don't mark the wall | | 2 |
-| 1 m | Self-closing braided cable sleeve, 8–10 mm | bundling the wires | | 4 |
+| Part | Qty | For | ≈ € |
+|---|:-:|---|--:|
+| M2 standoffs, male–female, 10–15 mm | 4 | spacing the display off the wall | 3 |
+| M2 × 5 mm screws and M2 washers | 4 each | fixing the hanger plates to the standoffs | 2 |
+| Keyhole hanger plates | 2 | hanging it on two nails | 2 |
+| Small rubber bumpers | 2 | the lower standoffs, so they don't mark the wall | 2 |
+| Self-closing braided cable sleeve, 8–10 mm | 1 m | bundling the wires | 4 |
+
+The display's mounting holes take M2 screws; a standoff's male stud must not be longer
+than the thread of the screws that came with it.
 
 Tools: a soldering iron, solder and a multimeter.
 
@@ -394,15 +411,15 @@ The bean picker, the recipes on Ready and while brewing, the grind suggestion an
 recipe editor take their beans from one of two sources, chosen when the firmware is
 built:
 
-**Open Beans.** [Open Beans](https://github.com/thkleinert/open-beans) is a separate web
-app for your coffee beans and recipes. With it, the display polls the open bags and their
-recipes every minute, shows the bag photos, saves edited recipes and taken grind
-suggestions, and adds bags scanned with the camera. Set `OPEN_BEANS_URL` to your instance
-and `OPEN_BEANS_TOKEN` to its `DISPLAY_TOKEN` (see the Open Beans README, "Connect an
-Espresso Machine Display").
+**[Open Beans][open-beans]**, the coffee tracker described
+[at the top](#marax-display), which you host yourself. With it, the display polls the
+open bags and their recipes every minute, shows the bag photos, saves edited recipes and
+taken grind suggestions, and adds bags scanned with the camera. Set `OPEN_BEANS_URL` to
+your instance and `OPEN_BEANS_TOKEN` to its `DISPLAY_TOKEN` (see
+[Open Beans' README][open-beans], "Connect an Espresso Machine Display").
 
 **Stored on the display.** With `OPEN_BEANS_URL` empty (`""`), the display makes no
-requests to Open Beans and keeps the beans itself: up to 12 bags, each with a roaster
+requests to [Open Beans][open-beans] and keeps the beans itself: up to 12 bags, each with a roaster
 (optional), a name and up to 6 recipes of a name, dose (3–60 g), yield (5–1000 g), grind
 setting (0–100) and time (5–600 s). Names take the characters the display's fonts draw:
 ASCII, Latin-1 (umlauts and accents) and a few typographic marks such as – and ’. Add, rename and delete them under **Beans** on the
@@ -433,23 +450,37 @@ left empty, it goes back to the default.
   <img src="docs/screenshots/web-warmup.png" width="260" alt="Web page during warm-up with time left" />
 </p>
 
-| Endpoint | What it does |
+Reading, no password needed:
+
+| Endpoint | Returns |
 |---|---|
-| `GET /api/status` | Status, temperatures, heater, mode, pump and brew time, last shot, shot counts, warm-up progress |
-| `GET /api/history` | Coffee and steam temperature every 10 s for the last hour (oldest first, `0` = no data) and the recent shots |
-| `POST /api/shot-count` | Sets the shot count; form fields `count` and `password` (the OTA password) |
-| `POST /api/brew-range` | Sets the brew range in °C; form fields `min`, `max` and `password` |
-| `GET /api/settings` | The widget shown on Ready and the one set (`auto` until one is), the widgets there are, the time zone and its default, and the display's local time (`null` until it has the time) |
-| `POST /api/settings` | Sets the widget (`widget`: `auto`, `bean`, `shots` or `clock`) and/or the time zone (`timezone`, a POSIX TZ string, empty for the default); `password` |
-| `GET /api/beans` | The bags and their recipes, which one is picked, and the source (`local` or `open-beans`); for `local` also the limits |
-| `POST /api/beans/pick` | Picks a bag for the display; `bean`, optionally `recipe` (else its first), `password` |
-| `POST /api/beans` | Stored on the display only: adds a bag, or renames it with `id`; `roaster`, `name`, `password` |
-| `POST /api/beans/delete` | Stored on the display only: deletes a bag and its recipes; `id`, `password` |
-| `POST /api/recipes` | Stored on the display only: adds a recipe to the bag `bean`, or changes the recipe `id`; `name`, `dose`, `yield`, `grind`, `time`, `password` |
-| `POST /api/recipes/delete` | Stored on the display only: deletes a recipe; `id`, `password` |
-| `GET /diag` | Plain-text diagnostics: version, serial line, reed switch, the bean source, camera (no password) |
-| `GET /camera.jpg` | Takes a 1920×1080 still with the camera, with the `X-OTA-Password` header; only when Open Beans is set up |
-| `POST /ota` | A new firmware build, with the `X-OTA-Password` header |
+| `GET /api/status` | status, temperatures, heater, mode, pump and brew time, last shot, shot counts, warm-up progress |
+| `GET /api/history` | coffee and steam temperature every 10 s for the last hour (oldest first, `0` = no data) and the recent shots |
+| `GET /api/settings` | the widget shown and the one set (`auto` until one is), the widgets, the time zone and its default, the local time (`null` until known) |
+| `GET /api/beans` | the bags and their recipes, the picked one, the source (`local` or `open-beans`), and for `local` the limits |
+| `GET /diag` | plain-text diagnostics: version, serial line, reed switch, bean source, camera |
+
+Changing, as form fields, each with `password` (the OTA password):
+
+| Endpoint | Fields | Does |
+|---|---|---|
+| `POST /api/shot-count` | `count` | sets the shot count |
+| `POST /api/brew-range` | `min`, `max` | sets the brew range in °C |
+| `POST /api/settings` | `widget`, `timezone` | sets the widget (`auto`, `bean`, `shots` or `clock`) and/or the time zone (a POSIX TZ string, empty for the default) |
+| `POST /api/beans/pick` | `bean`, `recipe` | picks a bag for the display, with a recipe or else its first |
+| `POST /api/beans` | `roaster`, `name`, `id` | adds a bag, or renames the bag `id` ¹ |
+| `POST /api/beans/delete` | `id` | deletes a bag and its recipes ¹ |
+| `POST /api/recipes` | `bean`, `name`, `dose`, `yield`, `grind`, `time`, `id` | adds a recipe to the bag `bean`, or changes the recipe `id` ¹ |
+| `POST /api/recipes/delete` | `id` | deletes a recipe ¹ |
+
+¹ Only with the beans stored on the display.
+
+With the `X-OTA-Password` header:
+
+| Endpoint | Does |
+|---|---|
+| `GET /camera.jpg` | takes a 1920×1080 still with the camera; only with [Open Beans][open-beans] set up |
+| `POST /ota` | installs a new firmware build |
 
 ```bash
 curl http://marax-display.local/api/status
@@ -462,7 +493,7 @@ curl --data-urlencode "name=Espresso Double" -d bean=1 -d dose=18 -d yield=36 -d
   --data-urlencode password=<OTA_PASSWORD> http://marax-display.local/api/recipes
 ```
 
-The bean changes answer `409` with Open Beans as the source, `400` with a sentence saying
+The bean changes answer `409` with [Open Beans][open-beans] as the source, `400` with a sentence saying
 why when a value doesn't fit, `500` when the display can't store them (see `/diag`), and
 `202` when the change is made but the display takes a few seconds longer to show it.
 
@@ -472,8 +503,9 @@ missing one gets `403` from the settings and bean forms and `401` from `/ota` an
 `/camera.jpg`; a widget or time zone the display doesn't know gets `400`. The page,
 `/api/status`, `/api/history`, `GET /api/settings`, `/api/beans` and `/diag` need none.
 `/diag` shows the firmware version and uptime, what arrives on the serial line and the
-reed switch, the button and I2C bus, how the last Open Beans sync, camera still and scan
-went (or the beans stored on the display and their storage), and free memory; it shows no passwords, tokens, WiFi details or the Open Beans
+reed switch, the button and I2C bus, how the last [Open Beans][open-beans] sync, camera
+still and scan went (or the beans stored on the display and their storage), and free
+memory; it shows no passwords, tokens, WiFi details or the [Open Beans][open-beans]
 address. Anyone on the network can read these, so keep the display on a network you
 trust.
 
@@ -494,8 +526,7 @@ pictures in this README are its output, put into a drawing of the display by
 ```bash
 python3 tools/bezel.py sim/out docs/display ready-photo shot-slow brewing warmup \
   picker-photos editor-changed settling screensaver scan-preview scan-result \
-  ready-local ready-no-beans picker-local ready-shots ready-clock \
-  ready-shots-no-clock ready-clock-no-clock
+  ready-local ready-no-beans ready-shots ready-clock
 ```
 
 The logic without hardware is tested with plain g++, from the repository root:
