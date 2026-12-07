@@ -115,6 +115,13 @@ footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 2
         <button>Save</button>
       </form>
       <div class="sub"></div>
+      <div class="label">Steam minimum (°C, empty or 0 for off)</div>
+      <form data-path="/api/brew-range">
+        <input name="steam_min" id="steamMin" type="number" min="0" max="150" inputmode="numeric" placeholder="off">
+        <button>Save</button>
+      </form>
+      <div class="sub"></div>
+      <div class="sub">For a flush before the first shot: below it, the display shows FLUSH FIRST instead of READY.</div>
       <div class="label">Shot count</div>
       <form data-path="/api/shot-count">
         <input name="count" type="number" min="0" inputmode="numeric" required>
@@ -165,7 +172,7 @@ footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 2
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const colors = { READY: 'var(--ready)', HEATING: 'var(--heating)', COOLING: 'var(--cooling)' };
+const colors = { READY: 'var(--ready)', 'FLUSH FIRST': 'var(--heating)', HEATING: 'var(--heating)', COOLING: 'var(--cooling)' };
 const deg = v => v + '<small>°C</small>';
 const clock = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 let last = null;
@@ -181,7 +188,7 @@ function render(s) {
   $('hx').innerHTML = data ? deg(s.hxTemp) : '–';
   $('hxRange').textContent = 'ready at ' + s.brewTempMin + '–' + s.brewTempMax + ' °C';
   $('steam').innerHTML = data ? deg(s.steamTemp) : '–';
-  $('steamTarget').textContent = data ? 'target ' + s.targetSteamTemp + ' °C' : '';
+  $('steamTarget').textContent = data ? 'target ' + s.targetSteamTemp + ' °C' + (s.steamTempMin ? ' · ready from ' + s.steamTempMin + ' °C' : '') : '';
   $('last').innerHTML = s.lastShotSeconds ? s.lastShotSeconds + '<small>s</small>' : '–';
   $('count').textContent = s.shotCount.toLocaleString('en');
   $('session').textContent = s.shotsSinceStart + ' since switching on';
@@ -260,14 +267,17 @@ document.addEventListener('visibilitychange', () => {
 });
 startPolling();
 
-// empty settings fields are prefilled with the current values, the forms share the password field
+// empty settings fields are prefilled with the current values, the forms share the password field;
+// the steam minimum stays empty while off, and once edited, so it can be cleared to turn it off
 function prefillSettings() {
   if (!last) return;
   const values = { min: last.brewTempMin, max: last.brewTempMax, count: last.shotCount };
+  if (last.steamTempMin) values.steam_min = last.steamTempMin;
   document.querySelectorAll('#settings form input').forEach(input => {
-    if (!input.value && input.name in values) input.value = values[input.name];
+    if (!input.value && input.name in values && !input.dataset.edited) input.value = values[input.name];
   });
 }
+$('steamMin').addEventListener('input', () => $('steamMin').dataset.edited = '1');
 // the widget and the time zone, from /api/settings with the page and whenever Settings opens;
 // the widget can't be saved before its list has come
 async function loadSettings() {

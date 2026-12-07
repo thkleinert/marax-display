@@ -12,6 +12,7 @@
 #include "../src/machine.h" // parser and medianOf3, tested in test/machine_test.cpp
 #include "../src/warmup.h"  // end of the warm-up, tested in test/warmup_test.cpp
 #include "../src/day_count.h" // when today's count starts again, tested in test/day_count_test.cpp
+#include "../src/brew_status.h" // ready or not, tested in test/brew_status_test.cpp
 
 static const char *TAG = "timer";
 
@@ -57,6 +58,7 @@ static uint32_t shot_ms; // the held shot's time
 
 static uint32_t shot_count, last_shot_seconds, warmup_seconds = WARMUP_SECONDS;
 static int brew_min = DEFAULT_BREW_TEMP_MIN, brew_max = DEFAULT_BREW_TEMP_MAX;
+static int steam_min; // °C the steam boiler needs for READY, 0: off
 static uint32_t shots_today;
 static uint32_t shots_since_start; // for the shots widget while the clock is unknown, not stored
 static int32_t today; // yyyymmdd the count is for, 0 while the clock is unknown
@@ -117,6 +119,7 @@ static void save(void) {
   nvs_set_u32(nvs, "warmup_s", warmup_seconds);
   nvs_set_i32(nvs, "brew_min", brew_min);
   nvs_set_i32(nvs, "brew_max", brew_max);
+  nvs_set_i32(nvs, "steam_min", steam_min);
   nvs_set_i32(nvs, "today", today);
   nvs_set_u32(nvs, "shots_today", shots_today);
   if (nvs_commit(nvs) != ESP_OK) ESP_LOGW(TAG, "saving failed");
@@ -133,13 +136,15 @@ static void load(void) {
     nvs_get_u32(nvs, "warmup_s", &warmup_seconds);
     if (nvs_get_i32(nvs, "brew_min", &i) == ESP_OK) brew_min = i;
     if (nvs_get_i32(nvs, "brew_max", &i) == ESP_OK) brew_max = i;
+    if (nvs_get_i32(nvs, "steam_min", &i) == ESP_OK) steam_min = i;
     nvs_get_i32(nvs, "today", &today);
     nvs_get_u32(nvs, "shots_today", &shots_today);
     nvs_close(nvs);
   }
   if (warmup_seconds < WARMUP_SECONDS_MIN || warmup_seconds > WARMUP_SECONDS_MAX) warmup_seconds = WARMUP_SECONDS;
-  ESP_LOGI(TAG, "shot count %lu, brew range %d-%d C, warm-up %lu s", (unsigned long)shot_count, brew_min, brew_max,
-           (unsigned long)warmup_seconds);
+  if (steam_min != 0 && (steam_min < TIMER_STEAM_MIN_LIMIT_MIN || steam_min > TIMER_STEAM_MIN_LIMIT_MAX)) steam_min = 0;
+  ESP_LOGI(TAG, "shot count %lu, brew range %d-%d C, steam minimum %d C, warm-up %lu s", (unsigned long)shot_count,
+           brew_min, brew_max, steam_min, (unsigned long)warmup_seconds);
 }
 
 /** yyyymmdd of the local date, 0 while the clock isn't set. */
@@ -288,8 +293,12 @@ static ui_status_t status(void) {
   if (warming_up) return tracker.peaked ? UI_STATUS_COOLING : UI_STATUS_HEATING;
   // rising while the trend is still unknown, so a fresh start doesn't claim READY too early
   bool rising = hx_trend_count < TREND_SAMPLES || machine.hxTemp - hx_trend[hx_trend_next] >= TREND_THRESHOLD;
-  if (machine.hxTemp < brew_min || rising) return UI_STATUS_HEATING;
-  if (machine.hxTemp > brew_max) return UI_STATUS_COOLING;
+  switch (brew_status::decide(machine.hxTemp, rising, brew_min, brew_max, machine.steamTemp, steam_min)) {
+  case brew_status::HEATING: return UI_STATUS_HEATING;
+  case brew_status::SETTLING: return UI_STATUS_COOLING;
+  case brew_status::FLUSH_FIRST: return UI_STATUS_FLUSH_FIRST;
+  case brew_status::READY: break;
+  }
   return UI_STATUS_READY;
 }
 
@@ -368,6 +377,7 @@ timer_screen_t timer_update(ui_model_t *m, uint32_t inactive_ms) {
   }
   m->brew_min = brew_min;
   m->brew_max = brew_max;
+  m->steam_min = steam_min;
   m->last_shot = (int)last_shot_seconds;
   m->shot_count = shot_count;
   m->shots_today = (uint16_t)shots_today;
@@ -418,18 +428,22 @@ void timer_dismiss_shot(void) {
 void timer_status_json(char *json, size_t size) {
   int64_t now = now_ms();
   ui_status_t s = status();
-  const char *text = s == UI_STATUS_READY ? "READY" : s == UI_STATUS_HEATING ? "HEATING" : s == UI_STATUS_COOLING ? "COOLING" : "NO DATA";
+  const char *text = s == UI_STATUS_READY         ? "READY"
+                     : s == UI_STATUS_FLUSH_FIRST ? "FLUSH FIRST"
+                     : s == UI_STATUS_HEATING     ? "HEATING"
+                     : s == UI_STATUS_COOLING     ? "COOLING"
+                                                  : "NO DATA";
   snprintf(json, size,
            "{\"status\":\"%s\",\"hxTemp\":%d,\"steamTemp\":%d,\"targetSteamTemp\":%d,\"heating\":%s,\"mode\":\"%c\","
            "\"pumpRunning\":%s,\"brewMillis\":%lu,\"lastShotSeconds\":%lu,\"shotCount\":%lu,\"shotsSinceStart\":%lu,"
            "\"warmingUp\":%s,\"warmupElapsed\":%lu,\"warmupSeconds\":%lu,\"uptime\":%lu,"
-           "\"brewTempMin\":%d,\"brewTempMax\":%d,\"targetShotMin\":25,\"targetShotMax\":35,\"progressBarSeconds\":40}",
+           "\"brewTempMin\":%d,\"brewTempMax\":%d,\"steamTempMin\":%d,\"targetShotMin\":25,\"targetShotMax\":35,\"progressBarSeconds\":40}",
            text, machine.hxTemp, machine.steamTemp, machine.targetSteamTemp, machine.heating ? "true" : "false",
            s == UI_STATUS_NO_DATA ? '-' : machine.mode, pump_running ? "true" : "false",
            pump_running ? (unsigned long)(now - pump_start_ms) : 0UL, (unsigned long)last_shot_seconds,
            (unsigned long)shot_count, (unsigned long)shots_today, warming_up ? "true" : "false",
            warming_up ? (unsigned long)((now - warmup_start_ms) / 1000) : 0UL, (unsigned long)warmup_seconds,
-           (unsigned long)(now / 1000), brew_min, brew_max);
+           (unsigned long)(now / 1000), brew_min, brew_max, steam_min);
 }
 
 void timer_history_json(char *json, size_t size) {
@@ -467,6 +481,13 @@ bool timer_set_brew_range(int low, int high) {
   if (low < TIMER_BREW_TEMP_LIMIT_MIN || high > TIMER_BREW_TEMP_LIMIT_MAX || low > high) return false;
   brew_min = low;
   brew_max = high;
+  save();
+  return true;
+}
+
+bool timer_set_steam_min(int temp) {
+  if (temp != 0 && (temp < TIMER_STEAM_MIN_LIMIT_MIN || temp > TIMER_STEAM_MIN_LIMIT_MAX)) return false;
+  steam_min = temp;
   save();
   return true;
 }

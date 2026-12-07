@@ -162,7 +162,18 @@ itself: the Mara X V2 sends inverted, the V1 doesn't.
 | **HEATING** | below the brew range, or still rising by 2 °C or more over the last minute (or less than a minute of data yet) |
 | **SETTLING** | above the brew range and not rising (`COOLING` on the web page) |
 | **READY** | in the brew range (93–94 °C by default) and no longer rising |
+| **FLUSH FIRST** | what would be READY, but steam is below the steam minimum; off by default |
 | **NO DATA** | no valid line from the machine |
+
+A short flush before the first shot heats the steam boiler, which makes the first and
+second shots more alike. To be reminded of it, set a **steam minimum** on the web page
+(100–150 °C; empty or 0 turns it off). While steam is below it, Ready shows **FLUSH
+FIRST** instead of READY, with the steam temperature in amber; once steam has reached
+it, READY, with steam in green. Off, Ready looks as before.
+
+<p align="center">
+  <img src="docs/display/ready-flush.png" width="440" alt="Flush first: coffee 93 °C in the brew range, steam 112 °C in amber, below the 120 °C steam minimum" />
+</p>
 
 After switching on, the heat exchanger overshoots before it settles. The warm-up ends
 once the coffee temperature has overshot to at least 97 °C and then stayed for 2 minutes
@@ -179,9 +190,9 @@ The vibratory pump makes the reed switch flutter at 50 Hz while it runs, and the
 wire next to it couples a spike into it with every line; the firmware tells the two
 apart (`timer-p4/main/machine_link.cpp`).
 
-The shot count, the last shot, the learned warm-up time, the brew range, the picked bean,
-the brightness, the widget and the time zone are kept in flash and survive power cuts and
-updates.
+The shot count, the last shot, the learned warm-up time, the brew range, the steam
+minimum, the picked bean, the brightness, the widget and the time zone are kept in flash
+and survive power cuts and updates.
 
 ## Hardware
 
@@ -439,7 +450,8 @@ Open **http://marax-display.local** on any device in the same WiFi. The page upd
 every second: status, temperatures, steam target, coffee or steam priority, the warm-up
 progress, a live shot timer, and a chart of the last hour with every shot marked. It's a
 single self-contained page with light and dark mode and no external requests.
-**Settings** sets the brew range, the shot count, the [widget](#widgets) next to the
+**Settings** sets the brew range, the [steam minimum](#how-it-works) (for a flush before
+the first shot, off by default), the shot count, the [widget](#widgets) next to the
 temperatures and the clock's time zone, as a POSIX TZ string such as
 `CET-1CEST,M3.5.0,M10.5.0/3` (Central European time, the default) or `GMT0BST,M3.5.0/1,M10.5.0`;
 left empty, it goes back to the default.
@@ -454,7 +466,7 @@ Reading, no password needed:
 
 | Endpoint | Returns |
 |---|---|
-| `GET /api/status` | status, temperatures, heater, mode, pump and brew time, last shot, shot counts, warm-up progress |
+| `GET /api/status` | status, temperatures, heater, mode, pump and brew time, last shot, shot counts, warm-up progress, brew range and steam minimum (`steamTempMin`, `0` = off) |
 | `GET /api/history` | coffee and steam temperature every 10 s for the last hour (oldest first, `0` = no data) and the recent shots |
 | `GET /api/settings` | the widget shown and the one set (`auto` until one is), the widgets, the time zone and its default, the local time (`null` until known) |
 | `GET /api/beans` | the bags and their recipes, the picked one, the source (`local` or `open-beans`), and for `local` the limits |
@@ -465,7 +477,7 @@ Changing, as form fields, each with `password` (the OTA password):
 | Endpoint | Fields | Does |
 |---|---|---|
 | `POST /api/shot-count` | `count` | sets the shot count |
-| `POST /api/brew-range` | `min`, `max` | sets the brew range in °C |
+| `POST /api/brew-range` | `min`, `max`, `steam_min` | sets the brew range and/or the steam minimum in °C (`steam_min` 100–150, empty or `0` for off) |
 | `POST /api/settings` | `widget`, `timezone` | sets the widget (`auto`, `bean`, `shots` or `clock`) and/or the time zone (a POSIX TZ string, empty for the default) |
 | `POST /api/beans/pick` | `bean`, `recipe` | picks a bag for the display, with a recipe or else its first |
 | `POST /api/beans` | `roaster`, `name`, `id` | adds a bag, or renames the bag `id` ¹ |
@@ -500,7 +512,7 @@ why when a value doesn't fit, `500` when the display can't store them (see `/dia
 Everything is plain HTTP on your local network. The settings, bean changes, updates and
 camera stills need the OTA password (it travels unencrypted, like everything else here). A wrong or
 missing one gets `403` from the settings and bean forms and `401` from `/ota` and
-`/camera.jpg`; a widget or time zone the display doesn't know gets `400`. The page,
+`/camera.jpg`; a widget, time zone or temperature the display doesn't take gets `400`. The page,
 `/api/status`, `/api/history`, `GET /api/settings`, `/api/beans` and `/diag` need none.
 `/diag` shows the firmware version and uptime, what arrives on the serial line and the
 reed switch, the button and I2C bus, how the last [Open Beans][open-beans] sync, camera
@@ -526,7 +538,7 @@ pictures in this README are its output, put into a drawing of the display by
 ```bash
 python3 tools/bezel.py sim/out docs/display ready-photo shot-slow brewing warmup \
   picker-photos editor-changed settling screensaver scan-preview scan-result \
-  ready-local ready-no-beans ready-shots ready-clock
+  ready-local ready-no-beans ready-shots ready-clock ready-flush
 ```
 
 The logic without hardware is tested with plain g++, from the repository root:
@@ -539,12 +551,14 @@ g++ -std=c++17 -I timer-p4/src/ui test/ui_format_test.cpp timer-p4/src/ui/ui_for
 g++ -std=c++17 -I timer-p4/src test/local_beans_test.cpp timer-p4/src/local_beans.c -o /tmp/local_beans_test && /tmp/local_beans_test
 g++ -std=c++17 -I timer-p4/src test/posix_tz_test.cpp timer-p4/src/posix_tz.c -o /tmp/posix_tz_test && /tmp/posix_tz_test
 g++ -std=c++17 -I timer-p4/src test/day_count_test.cpp -o /tmp/day_count_test && /tmp/day_count_test
+g++ -std=c++17 -I timer-p4/src test/brew_status_test.cpp -o /tmp/brew_status_test && /tmp/brew_status_test
 ```
 
 They cover the serial-line parser, the end of the warm-up against recorded warm-ups, the
 target zone and grind suggestion, the number, time and date formatting, the beans stored
 on the display (what the web page may change, and the file they're kept in), the
-check of the time zone set on the web page, and when today's shot count starts again.
+check of the time zone set on the web page, when today's shot count starts again, and
+when the coffee is ready (the brew range and the steam minimum).
 
 ## Project Layout
 
@@ -557,7 +571,7 @@ timer-p4/        the firmware (ESP-IDF), see timer-p4/README.md
                  warmup.h (end of the warm-up), shot_rules.* (target zone, grind
                  suggestion), local_beans.* (the beans stored on the display),
                  posix_tz.* (the time zone check), day_count.h (when today's
-                 count starts again)
+                 count starts again), brew_status.h (READY or not)
   src/ui/        the screens and Ready's widgets, plain C on LVGL 9, shared by the
                  firmware and sim/
   secrets.h.example

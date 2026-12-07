@@ -22,6 +22,7 @@ typedef enum {
   UI_STATUS_HEATING, // coffee temperature below the brew range
   UI_STATUS_COOLING, // above it, settling after a shot or steaming
   UI_STATUS_READY,   // in the brew range and no longer rising
+  UI_STATUS_FLUSH_FIRST, // what would be READY, but steam is below the steam minimum (set and not 0)
 } ui_status_t;
 
 /** What a recipe value may be set to, the steps of the recipe template's slider. */
@@ -75,6 +76,7 @@ typedef struct {
   int steam_temp;
   int brew_min; // °C, brew range
   int brew_max;
+  int steam_min; // °C steam needs for READY, 0: off
   int last_shot; // s, 0 = none yet
   uint32_t shot_count;
   uint16_t shots_today;
