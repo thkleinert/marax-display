@@ -58,7 +58,9 @@ void ui_topbar_set_status(ui_topbar_t *bar, const ui_model_t *m) {
   case UI_STATUS_READY: ui_topbar_set(bar, UI_COLOR_READY, UI_ICON_FLAME, "READY"); break;
   case UI_STATUS_FLUSH_FIRST: ui_topbar_set(bar, UI_COLOR_HEAT, UI_ICON_FLAME, "FLUSH FIRST"); break;
   case UI_STATUS_HEATING: ui_topbar_set(bar, UI_COLOR_HEAT, UI_ICON_FLAME, "HEATING"); break;
-  case UI_STATUS_COOLING: ui_topbar_set(bar, UI_COLOR_COOL, UI_ICON_ARROW_DOWN, "SETTLING"); return;
+  case UI_STATUS_COOLING: // down from above the range, up while it finds back from below
+    ui_topbar_set(bar, UI_COLOR_COOL, m->hx_temp > m->brew_max ? UI_ICON_ARROW_DOWN : UI_ICON_ARROW_UP, "SETTLING");
+    return;
   case UI_STATUS_NO_DATA: ui_topbar_set(bar, UI_COLOR_MUTED, UI_ICON_FLAME, "NO DATA"); break;
   }
   // the flame shows the heating element: full while it heats, faint while it rests

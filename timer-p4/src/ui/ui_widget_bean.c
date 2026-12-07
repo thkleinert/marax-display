@@ -145,7 +145,7 @@ static void create(lv_obj_t *slot, lv_obj_t *corner) {
     lv_obj_set_clickable(tab, true);
     lv_obj_add_event_cb(tab, tab_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
     lv_obj_t *label = ui_label(tab, &font_inter_semibold_14, UI_COLOR_MUTED, "");
-    // one line: a sized label cuts a long name off with "…", see set_tab_text
+    // one line: a sized label cuts a long name off with dots, see set_tab_text
     lv_obj_set_height(label, lv_font_get_line_height(&font_inter_semibold_14));
     lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_center(label);
@@ -194,7 +194,7 @@ static void create(lv_obj_t *slot, lv_obj_t *corner) {
   lv_obj_add_event_cb(r.no_bean, ui_nav_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)UI_NAV_PICKER);
 }
 
-/** A tab's name, as wide as it is up to TAB_TEXT_MAX, then cut off with "…". A label only
+/** A tab's name, as wide as it is up to TAB_TEXT_MAX, then cut off with dots. A label only
  *  dots what doesn't fit its own size: with its width from the text it would wrap instead. */
 static void set_tab_text(lv_obj_t *label, const char *text) {
   lv_point_t size;
