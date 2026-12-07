@@ -18,13 +18,50 @@ static struct {
   lv_obj_t *tabs, *tab[UI_MAX_RECIPES], *tab_label[UI_MAX_RECIPES];
   lv_obj_t *recipe_grid, *dose, *yield, *grind, *time;
   lv_obj_t *adjust, *no_bean;
+  lv_obj_t *fade_left, *fade_right; // over the tab strip's edges where a tab is cut off
   lv_obj_t *hint, *hint_address; // where to add beans, while the display has none
+  // the bag and recipe the tab strip was last scrolled for: it's scrolled again only when
+  // they change, so a strip swiped by hand stays where it was left
+  char scrolled_for[sizeof(((ui_bean_t *)0)->brand) + sizeof(((ui_bean_t *)0)->name) + 32];
 } r;
 
 static ui_recipe_cb_t recipe_cb;
 
 void ui_set_recipe_cb(ui_recipe_cb_t cb) {
   recipe_cb = cb;
+}
+
+// a fade over each edge of the tab strip where tabs go on beyond it, so a tab cut off there
+// reads as "swipe for more"
+static void update_fades(void) {
+  ui_hide(r.fade_left, lv_obj_get_scroll_left(r.tabs) <= 0);
+  ui_hide(r.fade_right, lv_obj_get_scroll_right(r.tabs) <= 0);
+}
+
+static void tabs_scrolled(lv_event_t *e) {
+  (void)e;
+  update_fades();
+}
+
+#define TABS_PAD 4    // the strip's padding
+#define FADE_WIDTH 28 // over the padding and the edge of the tabs
+
+static lv_obj_t *create_fade(bool left) {
+  // floating: stays over the edge while the tabs scroll, outside the layout; not
+  // clickable, so a tap goes to the tab under it
+  lv_obj_t *fade = ui_box(r.tabs);
+  lv_obj_set_floating(fade, true);
+  lv_obj_set_size(fade, FADE_WIDTH, LV_PCT(100));
+  // the strip's radius, so the fade's opaque side follows its rounded corners
+  lv_obj_set_style_radius(fade, 12, 0);
+  lv_obj_set_style_bg_opa(fade, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(fade, lv_color_hex(UI_COLOR_TILE), 0);
+  lv_obj_set_style_bg_grad_color(fade, lv_color_hex(UI_COLOR_TILE), 0);
+  lv_obj_set_style_bg_grad_dir(fade, LV_GRAD_DIR_HOR, 0);
+  lv_obj_set_style_bg_main_opa(fade, left ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+  lv_obj_set_style_bg_grad_opa(fade, left ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+  ui_hide(fade, true);
+  return fade;
 }
 
 static void tab_clicked(lv_event_t *e) {
@@ -49,6 +86,7 @@ static void create_hint(lv_obj_t *corner) {
 }
 
 static void create(lv_obj_t *slot, lv_obj_t *corner) {
+  r.scrolled_for[0] = '\0'; // a new strip starts at the start: scroll it for the pick again
   create_hint(corner);
 
   lv_obj_t *card = ui_card(slot, UI_COLOR_CARD, 20, 18);
@@ -78,7 +116,7 @@ static void create(lv_obj_t *slot, lv_obj_t *corner) {
   ui_label(head, &font_icons_20, UI_COLOR_MUTED, UI_ICON_CHEVRON_RIGHT);
 
   // one tab per recipe of the bean, scrolls sideways when they don't fit
-  r.tabs = ui_card(card, UI_COLOR_TILE, 12, 4);
+  r.tabs = ui_card(card, UI_COLOR_TILE, 12, TABS_PAD);
   lv_obj_set_width(r.tabs, LV_PCT(100));
   lv_obj_set_scrollable(r.tabs, true);
   lv_obj_set_clickable(r.tabs, true); // a drag between the tabs scrolls too
@@ -98,6 +136,12 @@ static void create(lv_obj_t *slot, lv_obj_t *corner) {
     r.tab[i] = tab;
     r.tab_label[i] = label;
   }
+  // the fades cover the padding too, up to the strip's edge
+  r.fade_left = create_fade(true);
+  lv_obj_align(r.fade_left, LV_ALIGN_LEFT_MID, -TABS_PAD, 0);
+  r.fade_right = create_fade(false);
+  lv_obj_align(r.fade_right, LV_ALIGN_RIGHT_MID, TABS_PAD, 0);
+  lv_obj_add_event_cb(r.tabs, tabs_scrolled, LV_EVENT_SCROLL, NULL);
 
   // the recipe's four values, 2 × 2
   static const int32_t cols[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
@@ -183,11 +227,22 @@ static bool update(const ui_model_t *m) {
     lv_obj_set_style_bg_opa(r.tab[t], on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     lv_obj_set_style_text_color(r.tab_label[t], lv_color_hex(on ? UI_COLOR_TEXT : UI_COLOR_MUTED), 0);
   }
-  if (b->recipe_count > 1) {
+  char scroll_key[sizeof(r.scrolled_for)];
+  snprintf(scroll_key, sizeof(scroll_key), "%s\x1f%s\x1f%u\x1f%u", b->brand, b->name, (unsigned)selected,
+           (unsigned)b->recipe_count);
+  if (b->recipe_count > 1 && strcmp(scroll_key, r.scrolled_for) != 0) {
+    strcpy(r.scrolled_for, scroll_key);
     // tabs just shown or relabelled have no position until the layout runs
     lv_obj_update_layout(r.tabs);
-    lv_obj_scroll_to_view(r.tab[selected], LV_ANIM_OFF);
+    // stay at the start while the selected tab fits from there; a tab further right goes to
+    // the left, just after the fade, which shows the end of the tab before it, and a tab cut
+    // off is the next one at the right (the last tab can only go as far as the right edge)
+    lv_obj_t *tab = r.tab[selected];
+    int32_t x = lv_obj_get_x(tab);
+    bool fits = x + lv_obj_get_width(tab) <= lv_obj_get_content_width(r.tabs);
+    lv_obj_scroll_to_x(r.tabs, fits ? 0 : x - (FADE_WIDTH - TABS_PAD), LV_ANIM_OFF);
   }
+  if (b->recipe_count > 1) update_fades(); // tabs relabelled or shown change what's cut off
 
   const ui_recipe_t *rec = &b->recipes[selected];
   lv_label_set_text(r.single_recipe, rec->name);
