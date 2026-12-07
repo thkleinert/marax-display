@@ -92,8 +92,8 @@ side steps the brightness through 100, 60 and 30 %.
 
 **Without Open Beans** the beans and recipes are stored on the display and added on its
 web page. They work like the ones from Open Beans, without bag photos (the bag shows in
-a colour) and without scanning. Until the first bag is added, Ready gives the coffee card
-the whole width, shows the 25–35 s target zone and the web page's address. See
+a colour) and without scanning. Until the first bag is added, Ready (with the widget on
+Automatic or Bean) gives the coffee card the whole width, shows the 25–35 s target zone and the web page's address. See
 [Beans and Recipes](#beans-and-recipes).
 
 <p align="center">
