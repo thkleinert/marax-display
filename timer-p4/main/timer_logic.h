@@ -44,9 +44,13 @@ void timer_history_json(char *json, size_t size);
 /** Settings from the web page; false for values out of range. */
 bool timer_set_shot_count(uint32_t count);
 bool timer_set_brew_range(int low, int high);
+/** °C the steam boiler needs before READY (a flush before the first shot heats it), 0 for off. */
+bool timer_set_steam_min(int temp);
 
 #define TIMER_BREW_TEMP_LIMIT_MIN 80
 #define TIMER_BREW_TEMP_LIMIT_MAX 105
+#define TIMER_STEAM_MIN_LIMIT_MIN 100 // the steam minimum, when not 0
+#define TIMER_STEAM_MIN_LIMIT_MAX 150
 
 #ifdef __cplusplus
 }

@@ -151,6 +151,10 @@ static void update_coffee(const ui_model_t *m) {
   } else {
     lv_label_set_text(r.steam, "--");
   }
+  // with a steam minimum set: green once steam has reached it, amber until then
+  uint32_t steam_color = UI_COLOR_TEXT;
+  if (valid && m->steam_min > 0) steam_color = m->steam_temp >= m->steam_min ? UI_COLOR_READY : UI_COLOR_HEAT;
+  lv_obj_set_style_text_color(r.steam, lv_color_hex(steam_color), 0);
   char text[16];
   if (m->last_shot > 0) {
     ui_format_duration(text, sizeof(text), m->last_shot);

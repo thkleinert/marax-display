@@ -5,7 +5,7 @@
 //   GET  /api/status       JSON, polled every second
 //   GET  /api/history      JSON, the last hour's temperatures and the recent shots
 //   POST /api/shot-count   count=<n>&password=<OTA_PASSWORD>
-//   POST /api/brew-range   min=<°C>&max=<°C>&password=<OTA_PASSWORD>
+//   POST /api/brew-range   [min=<°C>&max=<°C>][&steam_min=<°C, 0 or empty: off>]&password=<OTA_PASSWORD>
 //
 // and the display's own settings (app.h):
 //
@@ -164,25 +164,52 @@ static esp_err_t shot_count_post(httpd_req_t *req) {
   return send_text(req, "200 OK", answer);
 }
 
+/** Whether the form has the field at all, even empty. */
+static bool has_field(const char *body, const char *key) {
+  char probe[2];
+  return httpd_query_key_value(body, key, probe, sizeof(probe)) != ESP_ERR_NOT_FOUND;
+}
+
 static esp_err_t brew_range_post(httpd_req_t *req) {
-  char body[256], low_text[16], high_text[16];
+  char body[256], low_text[16], high_text[16], steam_text[16];
   if (!read_form(req, body, sizeof(body))) return send_text(req, "400 Bad Request", "Invalid form.");
   if (!authorized(req, body)) return ESP_OK;
-  field(body, "min", low_text, sizeof(low_text));
-  field(body, "max", high_text, sizeof(high_text));
-  long low, high;
-  bool ok = parse_number(low_text, TIMER_BREW_TEMP_LIMIT_MIN, TIMER_BREW_TEMP_LIMIT_MAX, &low) &&
-            parse_number(high_text, TIMER_BREW_TEMP_LIMIT_MIN, TIMER_BREW_TEMP_LIMIT_MAX, &high) && low <= high;
-  char answer[96];
-  if (!ok) {
-    snprintf(answer, sizeof(answer), "Invalid range, use %d to %d \xC2\xB0" "C with the minimum not above the maximum.",
-             TIMER_BREW_TEMP_LIMIT_MIN, TIMER_BREW_TEMP_LIMIT_MAX);
-    return send_text(req, "400 Bad Request", answer);
+  bool set_range = has_field(body, "min") || has_field(body, "max"), set_steam = has_field(body, "steam_min");
+  if (!set_range && !set_steam) return send_text(req, "400 Bad Request", "Nothing to set: send min and max, or steam_min.");
+  char answer[128];
+  long low = 0, high = 0, steam = 0;
+  if (set_range) {
+    field(body, "min", low_text, sizeof(low_text));
+    field(body, "max", high_text, sizeof(high_text));
+    bool ok = parse_number(low_text, TIMER_BREW_TEMP_LIMIT_MIN, TIMER_BREW_TEMP_LIMIT_MAX, &low) &&
+              parse_number(high_text, TIMER_BREW_TEMP_LIMIT_MIN, TIMER_BREW_TEMP_LIMIT_MAX, &high) && low <= high;
+    if (!ok) {
+      snprintf(answer, sizeof(answer),
+               "Invalid range, use %d to %d \xC2\xB0" "C with the minimum not above the maximum.",
+               TIMER_BREW_TEMP_LIMIT_MIN, TIMER_BREW_TEMP_LIMIT_MAX);
+      return send_text(req, "400 Bad Request", answer);
+    }
+  }
+  if (set_steam) {
+    // empty or 0 turns it off
+    field(body, "steam_min", steam_text, sizeof(steam_text));
+    bool ok = !steam_text[0] || (parse_number(steam_text, 0, TIMER_STEAM_MIN_LIMIT_MAX, &steam) &&
+                                 (steam == 0 || steam >= TIMER_STEAM_MIN_LIMIT_MIN));
+    if (!ok) {
+      snprintf(answer, sizeof(answer), "Invalid steam minimum, use %d to %d \xC2\xB0" "C, or 0 for off.",
+               TIMER_STEAM_MIN_LIMIT_MIN, TIMER_STEAM_MIN_LIMIT_MAX);
+      return send_text(req, "400 Bad Request", answer);
+    }
   }
   display_lock();
-  timer_set_brew_range((int)low, (int)high);
+  if (set_range) timer_set_brew_range((int)low, (int)high);
+  if (set_steam) timer_set_steam_min((int)steam);
   display_unlock();
-  snprintf(answer, sizeof(answer), "Brew range set to %ld\xE2\x80\x93%ld \xC2\xB0" "C.", low, high);
+  char range[48] = "", steam_answer[48] = "";
+  if (set_range) snprintf(range, sizeof(range), "Brew range set to %ld\xE2\x80\x93%ld \xC2\xB0" "C.", low, high);
+  if (set_steam && steam) snprintf(steam_answer, sizeof(steam_answer), "Steam minimum set to %ld \xC2\xB0" "C.", steam);
+  if (set_steam && !steam) snprintf(steam_answer, sizeof(steam_answer), "Steam minimum off.");
+  snprintf(answer, sizeof(answer), "%s%s%s", range, set_range && set_steam ? " " : "", steam_answer);
   return send_text(req, "200 OK", answer);
 }
 
@@ -228,12 +255,6 @@ static esp_err_t settings_get(httpd_req_t *req) {
   if (used >= sizeof(json)) return send_text(req, "500 Internal Server Error", "The settings don't fit.");
   httpd_resp_set_type(req, "application/json");
   return httpd_resp_sendstr(req, json);
-}
-
-/** Whether the form has the field at all, even empty. */
-static bool has_field(const char *body, const char *key) {
-  char probe[2];
-  return httpd_query_key_value(body, key, probe, sizeof(probe)) != ESP_ERR_NOT_FOUND;
 }
 
 static esp_err_t settings_post(httpd_req_t *req) {

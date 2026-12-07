@@ -781,5 +781,21 @@ int main(int argc, char **argv) {
   render();
   failed |= write_png(out, "ready-again");
 
+  // a steam minimum set: coffee ready, steam not yet, then reached. Last, since each
+  // scene moves the simulated time on, which would change the animations in later ones.
+  m = ready_model();
+  m.bean.photo = test_photo(m.bean.bag_color);
+  m.status = UI_STATUS_FLUSH_FIRST;
+  m.steam_temp = 112;
+  m.steam_min = 120;
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "ready-flush");
+  m.status = UI_STATUS_READY;
+  m.steam_temp = 124;
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "ready-steam-reached");
+
   return failed;
 }
