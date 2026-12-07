@@ -7,6 +7,11 @@
 //   POST /api/shot-count   count=<n>&password=<OTA_PASSWORD>
 //   POST /api/brew-range   min=<°C>&max=<°C>&password=<OTA_PASSWORD>
 //
+// and the display's own settings (app.h):
+//
+//   GET  /api/settings     JSON, the widget on Ready and the time zone
+//   POST /api/settings     [widget=auto|bean|shots|clock][&timezone=<POSIX TZ>]&password=<OTA_PASSWORD>
+//
 // and the beans (bean_source.h): the list and the pick with either source, the changes
 // only for the beans stored on the display (local_source.h), each with password=<OTA_PASSWORD>:
 //
@@ -33,7 +38,9 @@ extern "C" {
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "secrets.h"
+#include "posix_tz.h"
 #include "timer_logic.h"
+#include "ui_widget.h"
 
 #include "web_page.h" // WEB_PAGE
 
@@ -177,6 +184,89 @@ static esp_err_t brew_range_post(httpd_req_t *req) {
   display_unlock();
   snprintf(answer, sizeof(answer), "Brew range set to %ld\xE2\x80\x93%ld \xC2\xB0" "C.", low, high);
   return send_text(req, "200 OK", answer);
+}
+
+// ---- the display's settings ----
+
+/** text as a JSON string, quotes included; the time zone is the only text and has no controls. */
+static void json_string(char *out, size_t size, const char *text) {
+  size_t used = 0;
+  auto put = [&](char c) {
+    if (used + 1 < size) out[used++] = c;
+  };
+  put('"');
+  for (const char *p = text; *p; p++) {
+    if (*p == '"' || *p == '\\') put('\\');
+    if ((unsigned char)*p >= 0x20) put(*p);
+  }
+  put('"');
+  out[used] = '\0';
+}
+
+static esp_err_t settings_get(httpd_req_t *req) {
+  app_settings_t now;
+  app_get_settings(&now);
+  char json[640], tz[2 * POSIX_TZ_MAX + 3], tz_default[2 * POSIX_TZ_MAX + 3], time_text[32];
+  json_string(tz, sizeof(tz), now.tz);
+  json_string(tz_default, sizeof(tz_default), app_default_timezone());
+  if (now.hour >= 0) {
+    snprintf(time_text, sizeof(time_text), "\"%04d-%02d-%02d %02d:%02d\"", now.year, now.month, now.day, now.hour,
+             now.minute);
+  } else {
+    snprintf(time_text, sizeof(time_text), "null");
+  }
+  size_t used = 0;
+#define ADD(...) used += snprintf(json + used, used < sizeof(json) ? sizeof(json) - used : 0, __VA_ARGS__)
+  ADD("{\"widget\":\"%s\",\"widgetSetting\":\"%s\",\"widgets\":[", ui_widget_get((ui_widget_id_t)now.widget)->key,
+      now.widget_setting < 0 ? "auto" : ui_widget_get((ui_widget_id_t)now.widget_setting)->key);
+  for (int i = 0; i < UI_WIDGET_COUNT; i++) {
+    const ui_widget_t *w = ui_widget_get((ui_widget_id_t)i);
+    ADD("%s{\"key\":\"%s\",\"name\":\"%s\"}", i ? "," : "", w->key, w->name);
+  }
+  ADD("],\"timezone\":%s,\"timezoneDefault\":%s,\"localTime\":%s}", tz, tz_default, time_text);
+#undef ADD
+  if (used >= sizeof(json)) return send_text(req, "500 Internal Server Error", "The settings don't fit.");
+  httpd_resp_set_type(req, "application/json");
+  return httpd_resp_sendstr(req, json);
+}
+
+/** Whether the form has the field at all, even empty. */
+static bool has_field(const char *body, const char *key) {
+  char probe[2];
+  return httpd_query_key_value(body, key, probe, sizeof(probe)) != ESP_ERR_NOT_FOUND;
+}
+
+static esp_err_t settings_post(httpd_req_t *req) {
+  char body[512], widget_text[16], tz[POSIX_TZ_MAX + 2];
+  if (!read_form(req, body, sizeof(body))) return send_text(req, "400 Bad Request", "Invalid form.");
+  if (!authorized(req, body)) return ESP_OK;
+  bool set_widget = has_field(body, "widget"), set_tz = has_field(body, "timezone");
+  if (!set_widget && !set_tz) return send_text(req, "400 Bad Request", "Nothing to set: send widget or timezone.");
+  int widget = -1;
+  if (set_widget) {
+    field(body, "widget", widget_text, sizeof(widget_text));
+    widget = strcmp(widget_text, "auto") == 0 ? -1 : ui_widget_find(widget_text);
+    if (widget < 0 && strcmp(widget_text, "auto") != 0) {
+      return send_text(req, "400 Bad Request", "Invalid widget, use auto, bean, shots or clock.");
+    }
+  }
+  if (set_tz) {
+    bool ok = field(body, "timezone", tz, sizeof(tz));
+    // spaces around it, from pasting, aren't part of it
+    char *start = tz;
+    while (*start == ' ') start++;
+    size_t length = strlen(start);
+    while (length > 0 && start[length - 1] == ' ') start[--length] = '\0';
+    memmove(tz, start, length + 1);
+    if (!ok || (tz[0] && !posix_tz_valid(tz))) {
+      return send_text(req, "400 Bad Request",
+                       "Invalid time zone: use a POSIX TZ string like CET-1CEST,M3.5.0,M10.5.0/3, or leave it empty "
+                       "for the default.");
+    }
+  }
+  bool stored = (!set_widget || app_set_widget(widget)) && (!set_tz || app_set_timezone(tz));
+  if (!stored) return send_text(req, "500 Internal Server Error", "Set, but not stored: it's lost on a restart.");
+  return send_text(req, "200 OK", "Saved.");
 }
 
 // ---- the beans ----
@@ -365,6 +455,8 @@ void web_register(httpd_handle_t server) {
       {.uri = "/api/history", .method = HTTP_GET, .handler = history_get, .user_ctx = NULL},
       {.uri = "/api/shot-count", .method = HTTP_POST, .handler = shot_count_post, .user_ctx = NULL},
       {.uri = "/api/brew-range", .method = HTTP_POST, .handler = brew_range_post, .user_ctx = NULL},
+      {.uri = "/api/settings", .method = HTTP_GET, .handler = settings_get, .user_ctx = NULL},
+      {.uri = "/api/settings", .method = HTTP_POST, .handler = settings_post, .user_ctx = NULL},
       {.uri = "/api/beans", .method = HTTP_GET, .handler = beans_get, .user_ctx = NULL},
       {.uri = "/api/beans", .method = HTTP_POST, .handler = bag_post, .user_ctx = NULL},
       {.uri = "/api/beans/delete", .method = HTTP_POST, .handler = bag_delete_post, .user_ctx = NULL},

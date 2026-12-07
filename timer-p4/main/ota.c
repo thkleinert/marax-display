@@ -143,7 +143,7 @@ void ota_start(void) {
   httpd_handle_t server;
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.recv_wait_timeout = 15;
-  config.max_uri_handlers = 16;
+  config.max_uri_handlers = 20; // 16 registered: /diag, /ota, web.cpp's 13, /camera.jpg
   if (httpd_start(&server, &config) != ESP_OK) {
     ESP_LOGE(TAG, "web server didn't start");
     return;
