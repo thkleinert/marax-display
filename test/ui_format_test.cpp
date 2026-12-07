@@ -1,4 +1,4 @@
-// Checks the number formatting of the P4 display's screens.
+// Checks the number, time and date formatting of the P4 display's screens.
 // Build and run on a computer:
 //   g++ -std=c++17 -I timer-p4/src/ui test/ui_format_test.cpp timer-p4/src/ui/ui_format.c -o /tmp/ui_format_test && /tmp/ui_format_test
 #include <cstdio>
@@ -80,6 +80,63 @@ int main() {
   expect("three-byte character not split", s, "X");
   ui_format_upper(s, sizeof(s), "5 \xE2\x82\xAC caf\xC3\xA9");
   expect("euro kept, accent upper case", s, "5 \xE2\x82\xAC CAF\xC3\x89");
+
+  // the shots widget
+  ui_format_ago(s, sizeof(s), 0);
+  expect("ago: just pulled", s, "just now");
+  ui_format_ago(s, sizeof(s), 59);
+  expect("ago: under a minute", s, "just now");
+  ui_format_ago(s, sizeof(s), 60);
+  expect("ago: a minute", s, "1 min ago");
+  ui_format_ago(s, sizeof(s), 12 * 60 + 59);
+  expect("ago: minutes round down", s, "12 min ago");
+  ui_format_ago(s, sizeof(s), 3599);
+  expect("ago: just under an hour", s, "59 min ago");
+  ui_format_ago(s, sizeof(s), 3600);
+  expect("ago: an hour", s, "1 h ago");
+  ui_format_ago(s, sizeof(s), 47 * 3600 + 3599);
+  expect("ago: hours up to two days", s, "47 h ago");
+  ui_format_ago(s, sizeof(s), 3 * 86400 + 5);
+  expect("ago: days", s, "3 days ago");
+
+  const uint8_t shots[] = {29, 27, 31, 28, 26, 28};
+  ui_format_average(s, sizeof(s), shots, 6);
+  expect("average of six", s, "28.2 s");
+  ui_format_average(s, sizeof(s), shots, 2);
+  expect("average, whole", s, "28.0 s");
+  const uint8_t thirds[] = {28, 28, 29};
+  ui_format_average(s, sizeof(s), thirds, 3);
+  expect("average rounds to tenths", s, "28.3 s");
+  const uint8_t half[] = {27, 28, 28, 28};
+  ui_format_average(s, sizeof(s), half, 4);
+  expect("average rounds half up", s, "27.8 s");
+  const uint8_t long_ones[] = {255, 255, 255, 255, 255, 255, 255, 255};
+  ui_format_average(s, sizeof(s), long_ones, 8);
+  expect("average of the longest", s, "255.0 s");
+  ui_format_average(s, sizeof(s), shots, 0);
+  expect("average without shots", s, "--");
+
+  // the clock widget
+  ui_format_time(s, sizeof(s), 7, 42);
+  expect("time with leading zero", s, "07:42");
+  ui_format_time(s, sizeof(s), 23, 5);
+  expect("time late", s, "23:05");
+  ui_format_time(s, sizeof(s), -1, 0);
+  expect("time unknown", s, "--:--");
+  expect("weekday Sunday", ui_format_weekday(0), "Sunday");
+  expect("weekday Monday", ui_format_weekday(1), "Monday");
+  expect("weekday Saturday", ui_format_weekday(6), "Saturday");
+  expect("weekday out of range", ui_format_weekday(7), "");
+  ui_format_date(s, sizeof(s), 7, 12, 2026);
+  expect("date", s, "7 December 2026");
+  ui_format_date(s, sizeof(s), 1, 1, 2027);
+  expect("date in January", s, "1 January 2027");
+  ui_format_date(s, sizeof(s), 30, 9, 2026);
+  expect("longest month", s, "30 September 2026");
+  ui_format_date(s, sizeof(s), 1, 13, 2026);
+  expect("month out of range", s, "");
+  ui_format_date(s, sizeof(s), 1, 0, 2026);
+  expect("month zero", s, "");
 
   printf("\n%s\n", failures ? "FAILED" : "all passed");
   return failures ? 1 : 0;

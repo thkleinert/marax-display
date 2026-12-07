@@ -57,6 +57,7 @@ static uint32_t shot_ms; // the held shot's time
 static uint32_t shot_count, last_shot_seconds, warmup_seconds = WARMUP_SECONDS;
 static int brew_min = DEFAULT_BREW_TEMP_MIN, brew_max = DEFAULT_BREW_TEMP_MAX;
 static uint32_t shots_today;
+static uint32_t shots_since_start; // for the shots widget while the clock is unknown, not stored
 static int32_t today; // yyyymmdd the count is for, 0 while the clock is unknown
 
 static bool warming_up, warmup_from_cold, warmup_decided;
@@ -238,6 +239,7 @@ static void update_pump(int64_t now) {
   shot_count++;
   roll_day();
   shots_today++;
+  shots_since_start++;
   recent[recent_next] = {pump_last_active_ms, seconds};
   recent_next = (recent_next + 1) % RECENT_SHOTS;
   if (recent_count < RECENT_SHOTS) recent_count++;
@@ -368,6 +370,9 @@ timer_screen_t timer_update(ui_model_t *m, uint32_t inactive_ms) {
     m->recent_shots[i] = (uint8_t)(s > 255 ? 255 : s);
   }
   m->recent_count = (uint8_t)n;
+  m->shots_since_start = shots_since_start;
+  m->last_shot_ago =
+      recent_count ? (int32_t)((now - recent[(recent_next + RECENT_SHOTS - 1) % RECENT_SHOTS].end_ms) / 1000) : -1;
   m->shot_number = shot_count;
 
   bool brewing = pump_running && now - pump_start_ms >= BREW_SCREEN_DELAY;
