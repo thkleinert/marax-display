@@ -264,9 +264,15 @@ static esp_err_t settings_post(httpd_req_t *req) {
                        "for the default.");
     }
   }
-  bool stored = (!set_widget || app_set_widget(widget)) && (!set_tz || app_set_timezone(tz));
-  if (!stored) return send_text(req, "500 Internal Server Error", "Set, but not stored: it's lost on a restart.");
-  return send_text(req, "200 OK", "Saved.");
+  // both are checked above; both are applied even when one can't be stored
+  bool widget_stored = !set_widget || app_set_widget(widget);
+  bool tz_stored = !set_tz || app_set_timezone(tz);
+  if (widget_stored && tz_stored) return send_text(req, "200 OK", "Saved.");
+  const char *lost = !widget_stored && !tz_stored
+                         ? "Set, but neither the widget nor the time zone is stored: they're lost on a restart."
+                     : !widget_stored ? "Set, but the widget isn't stored: it's lost on a restart."
+                                      : "Set, but the time zone isn't stored: it's lost on a restart.";
+  return send_text(req, "500 Internal Server Error", lost);
 }
 
 // ---- the beans ----
