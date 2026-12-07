@@ -36,6 +36,12 @@ static int recipe_id = -1;
 // the picker, the editor and the scan stay until left, or until the pump starts
 static enum { ON_AUTO, ON_PICKER, ON_EDITOR, ON_SCAN } showing;
 static int auto_screen = -1; // the timer_screen_t shown, -1 to draw it afresh
+static bool picker_stale;    // the list or the pick changed from another task: update() draws the picker again
+// the recipe the editor is open on, and its values when it opened or last saved: a change
+// on the web page closes the editor rather than have its save overwrite it
+static int editor_id = -1;
+static ui_recipe_t editor_values;
+static bool editor_saving; // its save under way: the list may bring the saved values before the answer
 #define PICKER_IDLE_MS (2 * 60 * 1000) // the picker or editor goes back after this long untouched
 
 // Scanning a new bag (Open Beans only): the camera's live picture, the photo read by Open
@@ -46,7 +52,7 @@ static uint32_t scan_job;       // the Open Beans request waited for, 0 for none
 static bean_found_t found;
 static int64_t reading_since; // ms
 static int added_id = -1;     // the bag just added, until the list has it
-static bool pick_unsaved;     // picked from a task that mustn't write to flash: saved in update()
+static bool pick_unsaved;     // picked from another task: saved in update(), on LVGL's task
 static int64_t added_at;      // ms
 #define ADDED_WAIT_MS 10000   // then Ready shows without waiting for the list any longer
 
@@ -116,6 +122,7 @@ static void redraw(void) {
 
 static void show_picker(void) {
   char synced[48];
+  picker_stale = false;
   bean_source_sync_text(synced, sizeof(synced));
   showing = ON_PICKER;
   ui_show_picker(&model, beans.beans, beans.count, find_bean(picked_id), synced);
@@ -283,8 +290,9 @@ static void update_scan(void) {
       scan.elapsed = elapsed;
       ui_show_scan(&scan);
     }
-  } else if (scan.state == UI_SCAN_ADDING && added_id >= 0 && now_ms() - added_at > ADDED_WAIT_MS) {
-    finish_add(); // the list didn't bring it (yet), Ready shows it once it does
+  } else if (scan.state == UI_SCAN_ADDING && added_id >= 0 &&
+             (find_bean(added_id) >= 0 || now_ms() - added_at > ADDED_WAIT_MS)) {
+    finish_add(); // in the list, or it didn't bring it (yet): Ready shows it once it does
   }
 }
 
@@ -305,6 +313,9 @@ static void on_nav(ui_nav_t target) {
     if (model.has_bean && model.bean.recipe_count > 0) {
       timer_dismiss_shot();
       showing = ON_EDITOR;
+      editor_id = recipe_id;
+      editor_values = beans.beans[find_bean(picked_id)].recipes[model.recipe]; // as listed, not a grind shown early
+      editor_saving = false;
       ui_show_editor(&model);
     } else {
       show_ready();
@@ -340,6 +351,7 @@ static void on_recipe(uint8_t index) {
 
 /** Puts a recipe as the source stored it into the list and the model. */
 static void take_stored(int id, const ui_recipe_t *stored) {
+  if (id == editor_id) editor_values = *stored; // the editor's own save isn't a change from elsewhere
   for (int b = 0; b < beans.count; b++) {
     for (int i = 0; i < beans.beans[b].recipe_count; i++) {
       if (beans.recipe_ids[b][i] == id) beans.beans[b].recipes[i] = *stored;
@@ -352,6 +364,7 @@ static void take_stored(int id, const ui_recipe_t *stored) {
 static void editor_saved(bool ok, int id, const ui_recipe_t *stored) {
   display_lock();
   if (ok) take_stored(id, stored);
+  if (id == editor_id) editor_saving = false;
   if (showing == ON_EDITOR) ui_editor_set_state(ok ? UI_SAVE_IDLE : UI_SAVE_FAILED);
   display_unlock();
 }
@@ -366,7 +379,12 @@ static void grind_saved(bool ok, int id, const ui_recipe_t *stored) {
 }
 
 static void on_save(const ui_recipe_t *edited) {
-  if (recipe_id < 0 || !bean_source_save(recipe_id, edited, editor_saved)) ui_editor_set_state(UI_SAVE_FAILED);
+  // the recipe the editor opened on, even if the pick moved since
+  if (editor_id >= 0 && bean_source_save(editor_id, edited, editor_saved)) {
+    editor_saving = true;
+  } else {
+    ui_editor_set_state(UI_SAVE_FAILED);
+  }
 }
 
 static void on_grind(float grind) {
@@ -381,7 +399,21 @@ static void on_grind(float grind) {
   show_ready();
 }
 
-// from the source's task
+/** Whether the editor's recipe is still in the list with the values it opened with (or saved). */
+static bool editor_current(void) {
+  for (int b = 0; b < beans.count; b++) {
+    for (int i = 0; i < beans.beans[b].recipe_count; i++) {
+      if (beans.recipe_ids[b][i] != editor_id) continue;
+      const ui_recipe_t *r = &beans.beans[b].recipes[i];
+      if (editor_saving) return true;
+      return strcmp(r->name, editor_values.name) == 0 && r->dose == editor_values.dose &&
+             r->yield == editor_values.yield && r->grind == editor_values.grind && r->time == editor_values.time;
+    }
+  }
+  return false;
+}
+
+// from the source's task: the screens are drawn again on LVGL's task, by update()
 static void beans_changed(void) {
   static bean_list_t fresh; // too big for the fetch task's stack
   bean_source_get(&fresh);
@@ -392,14 +424,16 @@ static void beans_changed(void) {
   apply_pick();
   bool had_beans = model.beans;
   model.beans = model.source == UI_BEANS_OPEN_BEANS || beans.count > 0;
-  // a bag deleted on the web page: off the picker if it was the last, off the editor if it was its bag
-  if (model.source == UI_BEANS_LOCAL && ((had_beans && !model.beans && showing == ON_PICKER) ||
-                                         (showing == ON_EDITOR && !model.has_bean))) {
+  // the last bag deleted on the web page: off the picker
+  if (model.source == UI_BEANS_LOCAL && had_beans && !model.beans && showing == ON_PICKER) showing = ON_AUTO;
+  // the editor's recipe deleted or changed elsewhere: off the editor, its edits dropped
+  if (showing == ON_EDITOR && !editor_current()) {
+    ESP_LOGI(TAG, "recipe %d changed elsewhere, editor closed", editor_id);
     showing = ON_AUTO;
   }
   if (showing == ON_AUTO) redraw();
-  if (showing == ON_PICKER && !same_bags) show_picker(); // not on every sync: it would reset the scrolling
-  if (showing == ON_SCAN && scan.state == UI_SCAN_ADDING && added_id >= 0 && find_bean(added_id) >= 0) finish_add();
+  if (showing == ON_PICKER && !same_bags) picker_stale = true; // not on every sync: it would reset the scrolling
+  // the bag just added: update_scan() goes on to Ready once the list has it
   display_unlock();
 }
 
@@ -472,6 +506,7 @@ static void update(lv_timer_t *timer) {
 
   if (showing != ON_AUTO) {
     if (showing == ON_SCAN) update_scan();
+    if (showing == ON_PICKER && picker_stale) show_picker();
     // waiting for Open Beans isn't idling: those requests end on their own
     bool waiting = showing == ON_SCAN && (scan.state == UI_SCAN_READING || scan.state == UI_SCAN_ADDING);
     if (screen != TIMER_BREWING && (waiting || inactive < PICKER_IDLE_MS)) return;
@@ -508,8 +543,8 @@ bool app_pick(int bean_id, int recipe) {
     picked_id = bean_id;
     recipe_id = recipe >= 0 ? recipe : beans.beans[b].recipe_count ? beans.recipe_ids[b][0] : -1;
     apply_pick();
-    store_pick(); // the web server's task may write to flash
-    if (showing == ON_PICKER) show_picker();
+    pick_unsaved = true; // stored and drawn by update(), on LVGL's task
+    if (showing == ON_PICKER) picker_stale = true;
     if (showing == ON_EDITOR) showing = ON_AUTO; // it was editing another recipe
     if (showing == ON_AUTO) redraw();
   }
