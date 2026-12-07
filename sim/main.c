@@ -508,9 +508,15 @@ int main(int argc, char **argv) {
   render();
   failed |= write_png(out, "picker-empty");
 
-  // the beans stored on the display: no sync line, no scan card at the end
+  // the beans stored on the display: no sync line, no scan card at the end, recipes
+  // without a style
   ui_model_t local = local_model();
-  ui_show_picker(&local, beans, 4, 1, "");
+  static ui_bean_t local_beans[4];
+  memcpy(local_beans, beans, sizeof(local_beans));
+  for (int b = 0; b < 4; b++) {
+    for (int i = 0; i < local_beans[b].recipe_count; i++) local_beans[b].recipes[i].style[0] = '\0';
+  }
+  ui_show_picker(&local, local_beans, 4, 1, "");
   render();
   failed |= write_png(out, "picker-local");
   lv_obj_update_layout(lv_screen_active());
@@ -519,7 +525,7 @@ int main(int argc, char **argv) {
   failed |= write_png(out, "picker-local-end");
   tap(700, 240);
   printf("    (expected: bean 3, no scan)\n");
-  ui_show_picker(&local, beans, 0, -1, "");
+  ui_show_picker(&local, local_beans, 0, -1, "");
   render();
   failed |= write_png(out, "picker-local-empty");
 

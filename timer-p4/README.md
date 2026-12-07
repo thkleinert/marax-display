@@ -167,14 +167,18 @@ loads the bag photos, saves through `PATCH /api/display/recipes/<id>`, scans and
 
 **Stored on the display** (`OPEN_BEANS_URL` empty; `local_source.c` with the plain C in
 `src/local_beans.c`): a task of its own mounts LittleFS on the `storage` partition at
-`/storage` (formatting it on the first start; the partition table is unchanged), loads
-`/storage/beans.bin` into PSRAM and writes every change back; LittleFS commits a file
-when it's closed, so a power cut keeps the old one whole. The file is versioned and has a
-CRC-32, and loading it runs every bag and recipe through the same checks as the web
-page's changes. Limits: 12 bags (as many as the picker shows), 6 recipes each, names of
+`/storage` (the partition table is unchanged), loads `/storage/beans.bin` into PSRAM and
+writes every change back; LittleFS commits a file when it's closed, so a power cut keeps
+the old one whole. It formats the partition only when its first 8 KB are blank (the first
+start); if one holding data doesn't mount, e.g. after a LittleFS format change, it's left
+as it is, `/diag` says so and the web page's changes answer `500`. The file is versioned
+and has a CRC-32, and loading it runs every bag and recipe through the same checks as the
+web page's changes; one that fails is renamed to `/storage/beans.bad` (replacing an older
+one) before anything new is written. Names are refused if they hold characters outside
+the text fonts' range (see Fonts). Limits: 12 bags (as many as the picker shows), 6 recipes each, names of
 47 (roaster), 63 (bean) and 39 (recipe) bytes of UTF-8; a full file is about 6 KB. The
 web page's changes (`web.cpp`) go through `local_source_edit`, which waits until the file
-is written and the display shows the change. Bags have no photo (the screens show the
+is written and the display shows the change (answering `202` if that takes over 5 s). Bags have no photo (the screens show the
 bag's colour), recipes no template: the editor steps dose by 0.1 g, yield by 0.5 g, grind
 by 0.5 and time by 1 s. Each source keeps its own picked bean in NVS.
 

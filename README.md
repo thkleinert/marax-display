@@ -374,10 +374,12 @@ Espresso Machine Display").
 **Stored on the display.** With `OPEN_BEANS_URL` empty (`""`), the display makes no
 requests to Open Beans and keeps the beans itself: up to 12 bags, each with a roaster
 (optional), a name and up to 6 recipes of a name, dose (3–60 g), yield (5–1000 g), grind
-setting (0–100) and time (5–600 s). Add, rename and delete them under **Beans** on the
+setting (0–100) and time (5–600 s). Names take the characters the display's fonts draw:
+ASCII, Latin-1 (umlauts and accents) and a few typographic marks such as – and ’. Add, rename and delete them under **Beans** on the
 web page (with the OTA password), or through the [API](#web-page-and-api). The display's
 recipe editor and the grind suggestion save to them too. They live in a file on the
-flash's `storage` partition and survive restarts and updates. There are no bag photos and
+flash's `storage` partition and survive restarts and updates; a file that doesn't read
+back is kept as `beans.bad` beside it rather than overwritten. There are no bag photos and
 no scanning: the camera stays off and `/camera.jpg` isn't served. Until a bag is added,
 every shot is timed against the 25–35 s default zone.
 
@@ -416,13 +418,15 @@ single self-contained page with light and dark mode and no external requests.
 ```bash
 curl http://marax-display.local/api/status
 curl -H "X-OTA-Password: <OTA_PASSWORD>" -o still.jpg http://marax-display.local/camera.jpg
-curl -d roaster=Röstwerk -d "name=Ethiopia Guji" -d password=<OTA_PASSWORD> http://marax-display.local/api/beans
-curl -d bean=1 -d name=Espresso -d dose=18 -d yield=36 -d grind=12 -d time=28 -d password=<OTA_PASSWORD> \
-  http://marax-display.local/api/recipes
+curl --data-urlencode roaster=Röstwerk --data-urlencode "name=Ethiopia Guji" --data-urlencode password=<OTA_PASSWORD> \
+  http://marax-display.local/api/beans
+curl --data-urlencode "name=Espresso Double" -d bean=1 -d dose=18 -d yield=36 -d grind=12 -d time=28 \
+  --data-urlencode password=<OTA_PASSWORD> http://marax-display.local/api/recipes
 ```
 
-The bean changes answer `409` with Open Beans as the source, and `400` with a sentence
-saying why when a value doesn't fit.
+The bean changes answer `409` with Open Beans as the source, `400` with a sentence saying
+why when a value doesn't fit, `500` when the display can't store them (see `/diag`), and
+`202` when the change is made but the display takes a few seconds longer to show it.
 
 Everything is plain HTTP on your local network. The settings, bean changes, updates and
 camera stills need the OTA password (it travels unencrypted, like everything else here). A wrong or
@@ -494,16 +498,20 @@ MaraX Display is released under the [MIT License](LICENSE).
 
 It includes or builds on:
 
-- [LVGL](https://github.com/lvgl/lvgl) 9.6, MIT License, for the screens (fetched by the
+- [LVGL](https://github.com/lvgl/lvgl) 9.6, MIT License
+  ([`licenses/LVGL-MIT.txt`](licenses/LVGL-MIT.txt)), for the screens (fetched by the
   ESP-IDF component manager and by `sim/Makefile`, not stored here)
 - [esp_littlefs](https://github.com/joltwallet/esp_littlefs) (Copyright 2020 Brian Pugh), MIT
-  License, with [littlefs](https://github.com/littlefs-project/littlefs) (Copyright (c)
-  2022, The littlefs authors; Copyright (c) 2017, Arm Limited), BSD 3-Clause License, for
-  the beans stored on the display (fetched by the ESP-IDF component manager)
+  License ([`licenses/esp_littlefs-MIT.txt`](licenses/esp_littlefs-MIT.txt)), with
+  [littlefs](https://github.com/littlefs-project/littlefs) (Copyright (c) 2022, The
+  littlefs authors; Copyright (c) 2017, Arm Limited), BSD 3-Clause License
+  ([`licenses/littlefs-BSD-3-Clause.txt`](licenses/littlefs-BSD-3-Clause.txt)), for the
+  beans stored on the display (fetched by the ESP-IDF component manager)
 - [ESP-IDF](https://github.com/espressif/esp-idf) and Espressif's components for the
   panel, touch, WiFi through the C6, mDNS and cJSON (see
   [`timer-p4/main/idf_component.yml`](timer-p4/main/idf_component.yml)), Apache License 2.0
-  (cJSON: MIT)
+  ([`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt)); cJSON (Copyright (c) 2009-2017
+  Dave Gamble and cJSON contributors), MIT License ([`licenses/cJSON-MIT.txt`](licenses/cJSON-MIT.txt))
 - [Space Grotesk](https://github.com/floriankarsten/space-grotesk) (Copyright 2020 The Space
   Grotesk Project Authors) and [Inter](https://github.com/rsms/inter) (Copyright (c) 2016
   The Inter Project Authors), both SIL Open Font License 1.1
