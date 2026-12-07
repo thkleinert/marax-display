@@ -42,8 +42,11 @@ void bean_source_sync_text(char *text, size_t size);
 /** Saves a recipe's four values; false if a save is already under way or can't start. */
 bool bean_source_save(int recipe_id, const ui_recipe_t *recipe, bean_saved_cb_t done);
 
-/** For /diag: the source and how its last sync, save or scan went. */
+/** For /diag: the source and how its last sync or save went. */
 void bean_source_describe(char *text, size_t size);
+
+/** For the end of /diag: how the last scan went, "" without scanning. */
+void bean_source_describe_scan(char *text, size_t size);
 
 /**
  * The list as JSON for GET /api/beans, with the source, the bean and recipe picked (-1

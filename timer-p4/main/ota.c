@@ -69,6 +69,7 @@ static esp_err_t status_get(httpd_req_t *req) {
              (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
     used += strlen(text + used);
   }
+  if ((size_t)used < sizeof(text)) bean_source_describe_scan(text + used, sizeof(text) - used);
   httpd_resp_set_type(req, "text/plain");
   return httpd_resp_sendstr(req, text);
 }

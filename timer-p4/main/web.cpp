@@ -19,6 +19,7 @@
 
 #include "web_server.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -86,32 +87,43 @@ static bool read_form(httpd_req_t *req, char *body, size_t size) {
   return true;
 }
 
-/** A form field, URL-decoded; "" if it's missing. False if it doesn't fit. */
+/**
+ * A form field, URL-decoded; "" if it's missing. False if it doesn't fit, or holds a NUL
+ * (%00) or a % without two hex digits after it: then value is (the start of) the field as
+ * sent, not decoded, so it's no valid number either and isn't taken for a missing one.
+ */
 static bool field(const char *body, const char *key, char *value, size_t size) {
   value[0] = '\0';
+  auto as_sent = [&](const char *raw) {
+    size_t n = strnlen(raw, size - 1);
+    memcpy(value, raw, n);
+    value[n] = '\0';
+    return false;
+  };
   char raw[256];
   esp_err_t err = httpd_query_key_value(body, key, raw, sizeof(raw));
-  if (err == ESP_ERR_HTTPD_RESULT_TRUNC) return false;
+  if (err == ESP_ERR_HTTPD_RESULT_TRUNC) {
+    return as_sent(raw);
+  }
   if (err != ESP_OK) return true;
   size_t out = 0;
-  bool fits = true;
   for (const char *p = raw; *p; p++) {
-    if (out == size - 1) {
-      fits = false;
-      break;
-    }
-    if (*p == '+') {
-      value[out++] = ' ';
-    } else if (*p == '%' && p[1] && p[2]) {
-      char hex[3] = {p[1], p[2], 0};
-      value[out++] = (char)strtol(hex, NULL, 16);
+    char c = *p;
+    if (c == '+') {
+      c = ' ';
+    } else if (c == '%') {
+      bool hex = isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2]); // stops at the end
+      char digits[3] = {hex ? p[1] : '0', hex ? p[2] : '0', 0};
+      c = (char)strtol(digits, NULL, 16);
       p += 2;
-    } else {
-      value[out++] = *p;
     }
+    if (c == '\0' || out == size - 1) { // an invalid escape or %00, or too long
+      return as_sent(raw);
+    }
+    value[out++] = c;
   }
   value[out] = '\0';
-  return fits;
+  return true;
 }
 
 /** A whole number from min to max, the way the ESP8266 timer checked it. */
@@ -223,19 +235,22 @@ static bool id_field(const char *body, const char *key, int32_t *id) {
   return ok;
 }
 
-/** Text from a form field; a field too long for any of the display's names is refused as such. */
+/** Text from a form field; one too long for any of the display's names, or not decodable, is refused. */
 static bool text_field(httpd_req_t *req, const char *body, const char *key, char *value, size_t size) {
   if (field(body, key, value, size)) return true;
-  send_text(req, "400 Bad Request", "A name is too long.");
+  send_text(req, "400 Bad Request", "A name is too long or not valid text.");
   return false;
 }
 
 /** Makes the change on the beans stored on the display and answers. */
 static esp_err_t edit(httpd_req_t *req, local_edit_t change, void *arg, const char *done) {
-  bool refused;
-  const char *err = local_source_edit(change, arg, &refused);
-  if (err) return send_text(req, refused ? "400 Bad Request" : "500 Internal Server Error", err);
-  return send_text(req, "200 OK", done);
+  const char *message;
+  switch (local_source_edit(change, arg, &message)) {
+  case LOCAL_EDIT_DONE: return send_text(req, "200 OK", done);
+  case LOCAL_EDIT_PENDING: return send_text(req, "202 Accepted", message); // made, shown shortly
+  case LOCAL_EDIT_REFUSED: return send_text(req, "400 Bad Request", message);
+  default: return send_text(req, "500 Internal Server Error", message);
+  }
 }
 
 struct bag_edit_t {
@@ -302,8 +317,14 @@ static esp_err_t recipe_post(httpd_req_t *req) {
     return send_text(req, "400 Bad Request", update ? "Invalid recipe." : "Invalid bag.");
   }
   if (!text_field(req, form.body, "name", text, sizeof(text))) return ESP_OK;
-  if (strlen(text) >= sizeof(recipe.values.name)) return send_text(req, "400 Bad Request", "The recipe's name is too long.");
-  strcpy(recipe.values.name, text);
+  // trimmed as local_beans.c trims it, so spaces around a name that fits don't make it too long
+  const char *name = text;
+  while (*name == ' ') name++;
+  size_t length = strlen(name);
+  while (length > 0 && name[length - 1] == ' ') length--;
+  if (length >= sizeof(recipe.values.name)) return send_text(req, "400 Bad Request", "The recipe's name is too long.");
+  memcpy(recipe.values.name, name, length);
+  recipe.values.name[length] = '\0';
   static const char *const keys[] = {"dose", "yield", "grind", "time"};
   float values[4];
   for (int i = 0; i < 4; i++) {

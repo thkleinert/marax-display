@@ -55,13 +55,19 @@ bool bean_source_save(int recipe_id, const ui_recipe_t *recipe, bean_saved_cb_t 
 }
 
 void bean_source_describe(char *text, size_t size) {
-  if (!open_beans()) {
+  if (open_beans()) {
+    open_beans_describe(text, size);
+  } else {
     local_source_describe(text, size);
-    return;
   }
-  open_beans_describe(text, size);
-  size_t used = strlen(text);
-  if (used < size) open_beans_scan_describe(text + used, size - used);
+}
+
+void bean_source_describe_scan(char *text, size_t size) {
+  if (open_beans()) {
+    open_beans_scan_describe(text, size);
+  } else if (size) {
+    text[0] = '\0';
+  }
 }
 
 bool bean_source_can_scan(void) {

@@ -1,5 +1,5 @@
 // Beans and recipes stored on the display, the bean source without Open Beans. They live
-// in /beans/beans.bin on a LittleFS file system in the "storage" partition (see
+// in /storage/beans.bin on a LittleFS file system in the "storage" partition (see
 // partitions.csv), are kept in PSRAM while running, and are changed on the web page
 // (web.cpp) and by the display's recipe editor and grind suggestion. One task of its own
 // mounts the file system, loads the file and writes every change back.
@@ -22,9 +22,15 @@ void local_source_describe(char *text, size_t size);
 /** A change to the stored beans: NULL when done, or a sentence why not (lb unchanged then). */
 typedef const char *(*local_edit_t)(local_beans_t *lb, void *arg);
 
+typedef enum {
+  LOCAL_EDIT_DONE,    // written to flash, and the display shows it
+  LOCAL_EDIT_PENDING, // made, but not written and shown within a few seconds: it will be
+  LOCAL_EDIT_REFUSED, // the change itself was refused (lb unchanged)
+  LOCAL_EDIT_FAILED,  // the storage can't take changes, or writing failed
+} local_edit_result_t;
+
 /**
- * Makes a change and waits until it's written to flash and the display shows it; returns
- * NULL, or a sentence why not. *refused tells whether the change itself was refused (as
- * opposed to storing it failing). Called from the web server's task.
+ * Makes a change and waits until it's written to flash and the display shows it. *message
+ * is a sentence for the web page, NULL when done. Called from the web server's task.
  */
-const char *local_source_edit(local_edit_t edit, void *arg, bool *refused);
+local_edit_result_t local_source_edit(local_edit_t edit, void *arg, const char **message);
