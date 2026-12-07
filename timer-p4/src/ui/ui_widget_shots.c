@@ -112,8 +112,8 @@ static void update_chart(const ui_model_t *m) {
 static bool update(const ui_model_t *m) {
   bool clock = m->hour >= 0;
   uint32_t count = clock ? m->shots_today : m->shots_since_start;
-  // when they're counted goes in the caption, so the line stays short: "6 shots"; with four
-  // or five digits "shots" doesn't fit next to them as well and joins the caption
+  // when they're counted goes in the caption, so the line stays short: "6 shots"; four digits
+  // still fit beside "shots", with five it doesn't fit (measured below) and joins the caption
   const char *unit = count == 1 ? "shot" : "shots";
   lv_label_set_text(s.caption, clock ? "TODAY" : "SINCE START");
   lv_label_set_text_fmt(s.count, "%lu", (unsigned long)count);

@@ -731,11 +731,16 @@ int main(int argc, char **argv) {
   ui_show_ready(&m);
   render();
   failed |= write_png(out, "ready-shots-no-clock");
-  // many shots: the count and its unit still fit, with the clock and without
+  // many shots: up to four digits the unit fits beside the count, with five it joins the
+  // caption, with the clock and without
   m.shots_since_start = 123;
   ui_show_ready(&m);
   render();
   failed |= write_png(out, "ready-shots-123");
+  m.shots_since_start = 1234;
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "ready-shots-1234");
   m.shots_since_start = 12345;
   ui_show_ready(&m);
   render();
