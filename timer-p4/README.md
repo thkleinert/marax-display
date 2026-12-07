@@ -88,13 +88,16 @@ and the pin map from a [schematic-traced reference](https://github.com/alexex199
       decoded with LVGL's lodepng
 - [x] Open Beans: the open bags and recipes, polled every minute; edited recipes and taken
       grind suggestions are saved back ([display API](https://github.com/thkleinert/open-beans/pull/2)).
-      The picked bean is kept across restarts; the clock comes from NTP (`TIMEZONE` in secrets.h)
+      The picked bean is kept across restarts; the clock comes from NTP, in the time zone set
+      on the web page (`TIMEZONE` in secrets.h until then)
 - [x] Scanning a new bag: the camera's live picture at 5 frames a second, the photo, and
       the result on the display
 - [x] Scanning end to end: the photo goes to `POST /api/display/scan`, the bag it reads is
       added through `/api/display/beans` ([open-beans#6](https://github.com/thkleinert/open-beans/pull/6))
 - [x] Beans and recipes stored on the display without Open Beans, edited on the web page
       (rendered in the simulator and tested on a PC; not yet run on the board)
+- [x] Widgets on Ready's right half: the bean, the shots or the clock, set on the web page
+      or swiped (rendered in the simulator; not yet run on the board)
 
 ## Layout
 
@@ -109,12 +112,17 @@ main/              the firmware: board.c (panel, touch, backlight), display.c (L
                    web_page.h (the page itself)
 src/machine.h      the serial-line parser (test/machine_test.cpp)
 src/warmup.h       the end of the warm-up (test/warmup_test.cpp)
+src/posix_tz.*     the check of a time zone from the web page (test/posix_tz_test.cpp)
 src/ui/            the screens, plain C on LVGL 9, shared by the firmware and sim/
   ui.h             the model the firmware fills and the calls to show screens
   ui_theme.h       colours, icons and small builders
-  ui_format.*      number formatting (tested on a PC: test/ui_format_test.cpp)
+  ui_format.*      number, time and date formatting (tested on a PC: test/ui_format_test.cpp)
   ui_parts.*       top bar, temperature scale and screen shared by several screens
-  ui_ready.c       Ready: temperature, the bean and its recipes
+  ui_ready.c       Ready: temperature, steam, the last shot, and a widget's slot
+  ui_widget.*      the widgets Ready can show (see Widgets)
+  ui_widget_bean.c   the bean and its recipes, a tap opens the picker
+  ui_widget_shots.c  today's shots, the recent ones, the last and the average
+  ui_widget_clock.c  time and date
   ui_warmup.c      warm-up countdown and temperature curve
   ui_out_of_range.c  settling or heating towards the brew range
   ui_brewing.c     shot time against the recipe's target zone
@@ -137,8 +145,8 @@ timer logic and the bean source. The same code renders in the [simulator](../REA
 
 Taps don't change screens on their own: the UI reports where a tap asks to go
 (`ui_set_nav_cb`), a picked bean (`ui_set_bean_cb`), an edited recipe (`ui_set_save_cb`),
-a grind suggestion taken (`ui_set_grind_cb`) or a tap on the scan screen (`ui_set_scan_cb`),
-and the firmware decides what to show.
+a grind suggestion taken (`ui_set_grind_cb`), a tap on the scan screen (`ui_set_scan_cb`)
+or a swipe to another widget (`ui_set_widget_cb`), and the firmware decides what to show.
 
 ## Bean Sources
 
@@ -183,11 +191,59 @@ bag's colour), recipes no template: the editor steps dose by 0.1 g, yield by 0.5
 by 0.5 and time by 1 s. Each source keeps its own picked bean in NVS.
 
 `app.c` sets `model.source`, and `model.beans` while there's something to pick: always
-with Open Beans, with the local source once a bag is stored. Without, Ready hides the
-bean card and shows the default target zone and, for the local source, the web page's
-address; the brewing screen names that zone, and `on_nav` ignores the picker. Only Open
+with Open Beans, with the local source once a bag is stored. Without, the Bean widget
+leaves its slot empty: Ready shows the default target zone and, for the local source, the
+web page's address (and until a widget is chosen, Ready shows Shots instead); the brewing screen names that zone, and `on_nav` ignores the picker. Only Open
 Beans scans: without it the picker has no scan card, `on_nav` ignores the scan, the
 camera task isn't started and `/camera.jpg` isn't registered.
+
+## Widgets
+
+Ready's right half is a slot for one widget (`src/ui/ui_widget.h`); the left half, the
+machine, stays. `model.widget` says which one, and `app.c` fills it: the one set on the
+web page (`POST /api/settings`) or swiped to, stored in NVS (`app`/`widget`), else Bean,
+or Shots while `model.beans` is false. Ready builds a widget when it's first shown and
+deletes it again when another one takes its place, so only one is in memory.
+
+```c
+typedef struct {
+  ui_widget_id_t id;
+  const char *key;  // "bean": stored in NVS, sent and taken by /api/settings
+  const char *name; // "Bean": on the web page
+  void (*create)(lv_obj_t *slot, lv_obj_t *corner);
+  bool (*update)(const ui_model_t *m);
+} ui_widget_t;
+```
+
+To add one:
+
+1. Its id in `ui_widget_id_t` (`src/ui/ui.h`), before `UI_WIDGET_COUNT`; new ones go at
+   the end, the stored setting is the number.
+2. `src/ui/ui_widget_<name>.c` with a `const ui_widget_t ui_widget_<name>`. `create` builds
+   it in `slot` (300 × 384 px; a `ui_card` of `LV_PCT(100)` both ways looks like the
+   others), keeping its objects in statics; `update` draws the model on every update of
+   Ready, about once a second, and returns true. Return false when there's nothing to
+   show: Ready then gives the coffee card the whole width and shows `corner`, a box at its
+   top right (the Bean widget says there where to add beans). Taps go on the widget's own
+   objects; `ui_nav_clicked` asks for a screen. A sideways swipe is Ready's.
+3. Its entry in the list in `src/ui/ui_widget.c`. The web page lists it from
+   `GET /api/settings`, and the swipe steps through the list's order.
+4. What it needs that the model doesn't have yet: a field in `ui_model_t`, filled in
+   `app.c` or `timer_logic.cpp`. Text only with the glyphs the fonts have (see Fonts:
+   the large digit fonts have digits, `:`, `.`, `+`, `−` and `°` only).
+5. A scene in `sim/main.c` to see it, and tests for any logic outside LVGL.
+
+The source files in `src/ui/` are picked up by the firmware's and the simulator's builds
+without listing them.
+
+## Clock and Time Zone
+
+`app.c` starts SNTP (`pool.ntp.org`) once the network is up and sets `TZ` from the time
+zone set on the web page (NVS `app`/`tz`), else `TIMEZONE` from secrets.h, else
+`CET-1CEST,M3.5.0,M10.5.0/3`. A new time zone is checked by `src/posix_tz.c` against
+what the C library (picolibc's `tzset`) reads, since it would take a broken one as UTC
+without a word, and applied at once with the display locked. The clock counts as unknown
+(`model.hour` -1) while the year is before 2025.
 
 ## Fonts
 
