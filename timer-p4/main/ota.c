@@ -16,8 +16,7 @@
 #include "camera.h"
 #include "machine_link.h"
 #include "net.h"
-#include "open_beans.h"
-#include "open_beans_scan.h"
+#include "bean_source.h"
 #include "web_server.h"
 #include "secrets.h"
 
@@ -45,7 +44,7 @@ static esp_err_t status_get(httpd_req_t *req) {
            app->date, app->time, running->label, esp_timer_get_time() / 1000000);
   used += strlen(text + used);
   if ((size_t)used < sizeof(text)) {
-    open_beans_describe(text + used, sizeof(text) - used);
+    bean_source_describe(text + used, sizeof(text) - used);
     used += strlen(text + used);
   }
   if ((size_t)used < sizeof(text)) {
@@ -70,7 +69,7 @@ static esp_err_t status_get(httpd_req_t *req) {
              (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
     used += strlen(text + used);
   }
-  if ((size_t)used < sizeof(text)) open_beans_scan_describe(text + used, sizeof(text) - used);
+  if ((size_t)used < sizeof(text)) bean_source_describe_scan(text + used, sizeof(text) - used);
   httpd_resp_set_type(req, "text/plain");
   return httpd_resp_sendstr(req, text);
 }
@@ -144,7 +143,7 @@ void ota_start(void) {
   httpd_handle_t server;
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.recv_wait_timeout = 15;
-  config.max_uri_handlers = 12;
+  config.max_uri_handlers = 16;
   if (httpd_start(&server, &config) != ESP_OK) {
     ESP_LOGE(TAG, "web server didn't start");
     return;

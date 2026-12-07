@@ -1,5 +1,5 @@
-// "Which bean are you grinding?": the open bags from Open Beans side by side, the one
-// picked now marked, and at the end a card to scan a new bag.
+// "Which bean are you grinding?": the bags side by side, the one picked now marked, and
+// with Open Beans at the end a card to scan a new bag.
 
 #include <stdio.h>
 #include <string.h>
@@ -129,9 +129,7 @@ void ui_picker_create(void) {
   create_scan_card();
 
   // without bags, next to the scan card
-  p.empty = ui_label(p.list, &font_inter_semibold_19, UI_COLOR_MUTED,
-                     "No open bags in Open Beans yet.\n\nScan one here, or add it in the app: it shows up "
-                     "here within a minute.");
+  p.empty = ui_label(p.list, &font_inter_semibold_19, UI_COLOR_MUTED, "");
   lv_obj_set_width(p.empty, 420);
   lv_obj_set_style_text_line_space(p.empty, 6, 0);
   lv_obj_set_style_margin_top(p.empty, 150, 0);
@@ -164,10 +162,18 @@ static void describe_recipes(char *out, size_t size, const ui_bean_t *b) {
   }
 }
 
-void ui_show_picker(const ui_bean_t *beans, uint8_t count, int current, const char *synced) {
+void ui_show_picker(const ui_model_t *m, const ui_bean_t *beans, uint8_t count, int current, const char *synced) {
   if (count > UI_MAX_BEANS) count = UI_MAX_BEANS;
+  bool local = m->source == UI_BEANS_LOCAL;
   lv_label_set_text(p.synced, synced ? synced : "");
+  ui_hide(p.scan, local); // only Open Beans reads labels
   ui_hide(p.empty, count != 0);
+  if (local) {
+    lv_label_set_text_fmt(p.empty, "No bags on the display yet.\n\nAdd them on the web page:\nhttp://%s", m->web_address);
+  } else {
+    lv_label_set_text(p.empty, "No open bags in Open Beans yet.\n\nScan one here, or add it in the app: it shows up "
+                               "here within a minute.");
+  }
   for (uint8_t i = 0; i < UI_MAX_BEANS; i++) {
     bag_card_t *c = &p.cards[i];
     ui_hide(c->card, i >= count);

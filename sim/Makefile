@@ -53,7 +53,7 @@ $(BUILD)/shot_rules.o: ../timer-p4/src/shot_rules.c ../timer-p4/src/shot_rules.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) $(WARN) -c $< -o $@
 
-$(BUILD)/main.o: main.c $(wildcard $(UI)/*.h) lv_conf.h $(LVGL)/lvgl.h
+$(BUILD)/main.o: main.c $(wildcard $(UI)/*.h) ../timer-p4/src/local_beans.h lv_conf.h $(LVGL)/lvgl.h
 	$(CC) $(CFLAGS) $(WARN) -c $< -o $@
 
 $(BUILD)/render: $(BUILD)/main.o $(UI_OBJS) $(BUILD)/liblvgl.a

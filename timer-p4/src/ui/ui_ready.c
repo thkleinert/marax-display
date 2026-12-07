@@ -1,5 +1,6 @@
 // Ready screen: coffee temperature against the brew range on the left, the bean being
-// ground and its Open Beans recipe on the right.
+// ground and its recipe on the right. Without beans to pick, the coffee card takes the
+// whole width, with the default zone and, for the local source, where to add beans.
 
 #include <stdio.h>
 #include <string.h>
@@ -21,6 +22,7 @@ static struct {
   lv_obj_t *tabs, *tab[UI_MAX_RECIPES], *tab_label[UI_MAX_RECIPES];
   lv_obj_t *recipe_grid, *dose, *yield, *grind, *time;
   lv_obj_t *adjust, *no_bean;
+  lv_obj_t *hint, *hint_address; // where to add beans, while the display has none
 } r;
 
 static ui_recipe_cb_t recipe_cb;
@@ -70,13 +72,29 @@ static void create_coffee_card(lv_obj_t *parent) {
   r.steam = value_tile(tiles, "STEAM", &font_sg_semibold_30, 12);
   r.last_shot = value_tile(tiles, "LAST SHOT", &font_sg_semibold_30, 12);
   r.today = value_tile(tiles, "TODAY", &font_sg_semibold_30, 12);
-  r.zone = value_tile(tiles, "TARGET", &font_sg_semibold_30, 12); // only without Open Beans
+  r.zone = value_tile(tiles, "TARGET", &font_sg_semibold_30, 12); // only without beans
   shot_target_t zone = shot_target_for(0);
   lv_label_set_text_fmt(r.zone, "%d\xE2\x80\x93%d s", zone.min, zone.max);
   lv_obj_set_flex_grow(lv_obj_get_parent(r.steam), 1);
   lv_obj_set_flex_grow(lv_obj_get_parent(r.last_shot), 1);
   lv_obj_set_flex_grow(lv_obj_get_parent(r.today), 1);
   lv_obj_set_flex_grow(lv_obj_get_parent(r.zone), 1);
+
+  // no beans stored on the display yet: next to the temperature, where to add them
+  r.hint = ui_box(card);
+  lv_obj_set_floating(r.hint, true);
+  lv_obj_set_width(r.hint, 300);
+  lv_obj_align(r.hint, LV_ALIGN_TOP_RIGHT, 0, 4);
+  ui_flex(r.hint, LV_FLEX_FLOW_COLUMN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 6);
+  lv_obj_t *head = ui_box(r.hint);
+  ui_flex(head, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 8);
+  ui_label(head, &font_icons_20, UI_COLOR_CREMA, UI_ICON_BEAN);
+  ui_caption(head, "BEANS AND RECIPES");
+  lv_obj_t *text = ui_label(r.hint, &font_inter_medium_15, UI_COLOR_MUTED,
+                            "Add your beans and their recipes on the web page, then pick one here:");
+  lv_obj_set_width(text, LV_PCT(100));
+  lv_label_set_long_mode(text, LV_LABEL_LONG_MODE_WRAP);
+  r.hint_address = ui_label(r.hint, &font_inter_semibold_19, UI_COLOR_TEXT, "");
 }
 
 static void create_bean_card(lv_obj_t *parent) {
@@ -213,15 +231,27 @@ static void update_coffee(const ui_model_t *m) {
 }
 
 static void update_bean(const ui_model_t *m) {
-  // without Open Beans the coffee card takes the whole width, with the default zone
-  ui_hide(r.bean_card, !m->open_beans);
-  ui_hide(lv_obj_get_parent(r.zone), m->open_beans);
-  if (!m->open_beans) return;
+  // without beans to pick the coffee card takes the whole width, with the default zone
+  bool local = m->source == UI_BEANS_LOCAL;
+  ui_hide(r.bean_card, !m->beans);
+  ui_hide(lv_obj_get_parent(r.zone), m->beans);
+  ui_hide(r.hint, m->beans || !local);
+  if (!m->beans) {
+    lv_label_set_text_fmt(r.hint_address, "http://%s", m->web_address);
+    return;
+  }
   const ui_bean_t *b = &m->bean;
   bool has = m->has_bean && b->recipe_count > 0;
   ui_hide(r.no_bean, has);
-  lv_label_set_text(r.no_bean, m->has_bean ? "This bean has no recipe yet. Add one in Open Beans, or tap here to pick another bag."
-                                           : "Tap here to pick one of your open bags from Open Beans.");
+  if (!m->has_bean) {
+    lv_label_set_text(r.no_bean, local ? "Tap here to pick one of your bags."
+                                       : "Tap here to pick one of your open bags from Open Beans.");
+  } else if (local) {
+    lv_label_set_text_fmt(r.no_bean, "This bean has no recipe yet. Tap here to pick another bag, or add one on the "
+                                     "web page:\nhttp://%s", m->web_address);
+  } else {
+    lv_label_set_text(r.no_bean, "This bean has no recipe yet. Add one in Open Beans, or tap here to pick another bag.");
+  }
   ui_hide(r.tabs, !has || b->recipe_count < 2);
   ui_hide(r.recipe_grid, !has);
   ui_hide(r.adjust, !has);

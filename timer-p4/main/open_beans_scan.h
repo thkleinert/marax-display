@@ -11,22 +11,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef struct {
-  char brand[48]; // as ui_bean_t holds them
-  char name[64];
-  char shop_image_url[512]; // "" when the scan found none
-  char shop_image_signature[72];
-} open_beans_found_t;
+#include "bean_source.h"
 
-/**
- * Called from the scan task, without locks held: what Open Beans read, or a title and
- * message for the screen. Not called once the job was cancelled.
- */
-typedef void (*open_beans_scanned_cb_t)(uint32_t job, bool ok, const open_beans_found_t *found, const char *title,
-                                        const char *message);
-
-/** Called from the add task: the new bag's Open Beans id, or a message for the screen. */
-typedef void (*open_beans_added_cb_t)(uint32_t job, bool ok, int bean_id, const char *message);
+// what a scan found and the callbacks, as the bean source declares them
+typedef bean_found_t open_beans_found_t;
+typedef bean_scanned_cb_t open_beans_scanned_cb_t;
+typedef bean_added_cb_t open_beans_added_cb_t;
 
 /**
  * Sends a bag photo to be read. Takes the JPEG over (it's kept for open_beans_add and

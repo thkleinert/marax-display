@@ -20,7 +20,7 @@
 #include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
-#include "open_beans.h" // open_beans_enabled
+#include "bean_source.h" // bean_source_can_scan
 #include "ota.h"        // ota_password_ok
 #include "ui.h"
 
@@ -718,7 +718,7 @@ void camera_take_photo(uint32_t session) {
 }
 
 void camera_describe(char *text, size_t size) {
-  if (!open_beans_enabled()) {
+  if (!bean_source_can_scan()) {
     snprintf(text, size, "camera: off (only used to scan bags for Open Beans)\n");
     return;
   }
@@ -728,7 +728,7 @@ void camera_describe(char *text, size_t size) {
 
 void camera_register(httpd_handle_t server) {
   // the camera is only there to scan bags for Open Beans: without it, no task, no route
-  if (!open_beans_enabled()) return;
+  if (!bean_source_can_scan()) return;
   busy = xSemaphoreCreateMutex();
   frame_done = xSemaphoreCreateBinary();
   // its stack in PSRAM: internal RAM is scarce, and this task never writes to flash

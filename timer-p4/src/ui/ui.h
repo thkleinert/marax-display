@@ -1,5 +1,5 @@
 // The display's screens, built with LVGL 9. The firmware fills a ui_model_t from the
-// machine, the pump and Open Beans and hands it over; the screens only draw it. The
+// machine, the pump and the bean source and hands it over; the screens only draw it. The
 // same code renders on the ESP32-P4 and, for screenshots, on a PC (see sim/).
 #pragma once
 
@@ -31,7 +31,13 @@ typedef struct {
   float step;
 } ui_limits_t;
 
-/** One Open Beans recipe, values as the display shows them (grinder offset applied). */
+/** Where the bags and recipes come from, see main/bean_source.h. */
+typedef enum {
+  UI_BEANS_OPEN_BEANS, // Open Beans: bag photos, a sync line and scanning new bags
+  UI_BEANS_LOCAL,      // stored on the display, added and named on its web page
+} ui_bean_source_t;
+
+/** One recipe, values as the display shows them (with Open Beans: grinder offset applied). */
 typedef struct {
   char name[40];
   char style[24]; // the template's tag, "Espresso", "Filter", empty without one
@@ -65,8 +71,12 @@ typedef struct {
   int minute;
   bool wifi;
 
-  bool open_beans; // Open Beans is set up; without it there's no bean, recipe or picker
-  bool has_bean;   // false until a bean is picked
+  ui_bean_source_t source;
+  // there are beans to pick: always with Open Beans, with the local source once a bag
+  // is stored; without, Ready shows the default zone and how to add beans, no picker
+  bool beans;
+  char web_address[32]; // where the web page is, "marax-display.local"
+  bool has_bean;        // false until a bean is picked
   ui_bean_t bean;
   uint8_t recipe; // index into bean.recipes
 
@@ -109,11 +119,11 @@ typedef void (*ui_save_cb_t)(const ui_recipe_t *edited);
 
 /**
  * The editor's save. Save sets BUSY itself before calling ui_save_cb_t; the firmware
- * answers with IDLE once Open Beans saved it, or FAILED.
+ * answers with IDLE once the bean source saved it, or FAILED.
  */
 typedef enum {
   UI_SAVE_IDLE,   // nothing pending; after BUSY, saved
-  UI_SAVE_BUSY,   // waiting for Open Beans
+  UI_SAVE_BUSY,   // waiting for Open Beans or the flash
   UI_SAVE_FAILED, // not saved, the edits stay for another try
 } ui_save_state_t;
 
@@ -136,16 +146,17 @@ void ui_show_brewing(const ui_model_t *model);
 void ui_show_shot_done(const ui_model_t *model);
 
 /**
- * "Which bean are you grinding?": the open bags from Open Beans. current: the bean
- * picked now, -1 for none. synced: when the list was last fetched, "" while unknown.
+ * "Which bean are you grinding?": the bags from the model's source, with Open Beans a
+ * card to scan a new one at the end. current: the bean picked now, -1 for none. synced:
+ * when the list was last fetched, "" while unknown or for the local source.
  */
-void ui_show_picker(const ui_bean_t *beans, uint8_t count, int current, const char *synced);
+void ui_show_picker(const ui_model_t *model, const ui_bean_t *beans, uint8_t count, int current, const char *synced);
 
 /** Steppers for the current recipe's four values, starting from the model's values. */
 void ui_show_editor(const ui_model_t *model);
 void ui_editor_set_state(ui_save_state_t state);
 
-/** Idle screen: the Open Beans bean, the clock and the last shot, moved a little each minute. */
+/** Idle screen: the bean, the clock and the last shot, moved a little each minute. */
 void ui_show_screensaver(const ui_model_t *model);
 
 /** The camera picture on the scan screen: portrait, upright, RGB565, this size. */

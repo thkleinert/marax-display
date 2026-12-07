@@ -3,11 +3,11 @@
 A shot timer and status display for the Lelit Mara X, on a 4.3" 800×480 ESP32-P4 touch
 display. It reads the machine's serial line for the coffee and steam temperatures, tells
 you when the heat exchanger has settled in the brew range, counts down the warm-up after
-switching on, and times every shot from a reed switch on the pump. With
-[Open Beans](https://github.com/thkleinert/open-beans) it also shows the bean you're
-grinding with its recipes and bag photo, judges each shot against the recipe and suggests
-the next grind setting. Over WiFi it serves a small live web page and takes firmware
-updates. No cloud, no app.
+switching on, and times every shot from a reed switch on the pump. It also shows the
+bean you're grinding with its recipes, judges each shot against the recipe and suggests
+the next grind setting. The beans come from [Open Beans](https://github.com/thkleinert/open-beans),
+with bag photos, or are stored on the display and edited on its web page. Over WiFi it
+serves a small live web page and takes firmware updates. No cloud, no app.
 
 <p align="center">
   <img src="docs/display/ready-photo.png" width="440" alt="Ready: coffee 93 °C in the brew range, steam, last shot and shots today; on the right the picked bean with its photo and the Espresso Double recipe" />&nbsp;
@@ -27,7 +27,7 @@ The first version ran on an ESP8266 with a 128×64 OLED; it lives on at the git 
   - [The Reed Switch](#the-reed-switch)
   - [Building the Divider into the Cable](#building-the-divider-into-the-cable)
 - [Setup](#setup)
-- [Open Beans (Optional)](#open-beans-optional)
+- [Beans and Recipes](#beans-and-recipes)
 - [Web Page and API](#web-page-and-api)
 - [Simulator and Tests](#simulator-and-tests)
 - [Project Layout](#project-layout)
@@ -39,7 +39,7 @@ The first version ran on an ESP8266 with a 128×64 OLED; it lives on at the git 
 the last shot and today's shots, and next to it the bean you're grinding, with its bag
 photo and the recipe's dose, yield, grind and time. Tap a recipe to switch to it.
 **Shot done** judges the shot against the recipe's target time and, when it ran fast or
-slow, suggests a grind setting, saved back to Open Beans with one tap. It stays for a
+slow, suggests a grind setting, saved back to the recipe with one tap. It stays for a
 minute.
 
 <p align="center">
@@ -57,17 +57,17 @@ starts and draws the temperature curve so far.
   <img src="docs/display/editor-changed.png" width="440" alt="Recipe editor: dose, yield, grind and time with steppers and Save" />
 </p>
 
-**Which bean are you grinding?** opens with a tap on the bean and lists the open bags
-from Open Beans. Tap one, and Ready shows its recipes. **Adjust recipe** changes dose,
-yield, grind and time in the steps the recipe's template allows, and saves them to Open
-Beans.
+**Which bean are you grinding?** opens with a tap on the bean and lists the open bags.
+Tap one, and Ready shows its recipes. **Adjust recipe** changes dose, yield, grind and
+time in the steps the recipe's template allows (for beans stored on the display: 0.1 g,
+0.5 g, 0.5 and 1 s), and saves them to Open Beans or the display.
 
 <p align="center">
   <img src="docs/display/scan-preview.png" width="440" alt="Scan a new bag: the camera's live picture in a portrait frame, what to do, Cancel and Take photo" />&nbsp;
   <img src="docs/display/scan-result.png" width="440" alt="Found on the label: the brand and name Open Beans read, with the roaster's photo, Cancel, Retake and Add bag" />
 </p>
 
-**Scan a new bag**, the last card on the picker, shows the camera's live picture: hold
+**Scan a new bag**, the last card on the picker with Open Beans, shows the camera's live picture: hold
 the bag's label up to the screen and take a photo. Open Beans reads brand and name from
 it and looks for the roaster's photo (up to two and a half minutes), and **Add bag**
 adds it as an open bag there and picks it here.
@@ -84,12 +84,19 @@ it goes dark, and it comes back on its own when the machine does. The BOOT butto
 side steps the brightness through 100, 60 and 30 %.
 
 <p align="center">
-  <img src="docs/display/ready-no-open-beans.png" width="440" alt="Ready without Open Beans: the coffee temperature across the whole width, steam, last shot, today and the 25–35 s target zone" />
+  <img src="docs/display/ready-local.png" width="440" alt="Ready with a bean stored on the display: the bag in its colour instead of a photo, the Espresso Double recipe" />&nbsp;
+  <img src="docs/display/ready-no-beans.png" width="440" alt="Ready without beans yet: the coffee temperature across the whole width, the 25–35 s target zone, and where to add beans: http://marax-display.local" />
 </p>
 
-**Without Open Beans** the display is the timer alone: Ready gives the coffee card the
-whole width and shows the 25–35 s target zone, and there's no bean, recipe, picker or
-scanning. See [Open Beans (Optional)](#open-beans-optional).
+**Without Open Beans** the beans and recipes are stored on the display and added on its
+web page. They work like the ones from Open Beans, without bag photos (the bag shows in
+a colour) and without scanning. Until the first bag is added, Ready gives the coffee card
+the whole width, shows the 25–35 s target zone and the web page's address. See
+[Beans and Recipes](#beans-and-recipes).
+
+<p align="center">
+  <img src="docs/display/picker-local.png" width="440" alt="Bean picker with beans stored on the display: the bags in their colours, no sync line" />
+</p>
 
 The pictures come from the [simulator](#simulator-and-tests), with drawn stand-ins for
 the bag photos.
@@ -310,8 +317,8 @@ cp timer-p4/secrets.h.example timer-p4/secrets.h
 ```
 
 Fill in your WiFi name and password and choose an OTA password; it protects updates and
-the settings on the web page. Set `OPEN_BEANS_URL` and `OPEN_BEANS_TOKEN`, or leave both
-empty to run [without Open Beans](#open-beans-optional). `WIFI_COUNTRY` and `TIMEZONE`
+the settings and beans on the web page. Set `OPEN_BEANS_URL` and `OPEN_BEANS_TOKEN`, or
+leave both empty to keep the beans [on the display](#beans-and-recipes). `WIFI_COUNTRY` and `TIMEZONE`
 are optional. `secrets.h` is ignored by git; never commit it.
 
 ### 3. Build
@@ -351,19 +358,33 @@ shows the running version.
 
 The shot count starts at 0; set your machine's count on the web page under **Settings**.
 
-## Open Beans (Optional)
+## Beans and Recipes
 
-[Open Beans](https://github.com/thkleinert/open-beans) is a separate web app for your
-coffee beans and recipes. With it, the display polls the open bags and their recipes
-every minute, shows the bag photos, saves edited recipes and taken grind suggestions,
-and adds bags scanned with the camera. Set `OPEN_BEANS_URL` to your instance and
-`OPEN_BEANS_TOKEN` to its `DISPLAY_TOKEN` (see the Open Beans README, "Connect an
+The bean picker, the recipes on Ready and while brewing, the grind suggestion and the
+recipe editor take their beans from one of two sources, chosen when the firmware is
+built:
+
+**Open Beans.** [Open Beans](https://github.com/thkleinert/open-beans) is a separate web
+app for your coffee beans and recipes. With it, the display polls the open bags and their
+recipes every minute, shows the bag photos, saves edited recipes and taken grind
+suggestions, and adds bags scanned with the camera. Set `OPEN_BEANS_URL` to your instance
+and `OPEN_BEANS_TOKEN` to its `DISPLAY_TOKEN` (see the Open Beans README, "Connect an
 Espresso Machine Display").
 
-To run without it, leave `OPEN_BEANS_URL` empty (`""`). The display then makes no
-requests to Open Beans, Ready shows no bean card and nothing opens the picker; the camera
-stays off and `/camera.jpg` isn't served. Every shot is timed against the 25–35 s default
-zone.
+**Stored on the display.** With `OPEN_BEANS_URL` empty (`""`), the display makes no
+requests to Open Beans and keeps the beans itself: up to 12 bags, each with a roaster
+(optional), a name and up to 6 recipes of a name, dose (3–60 g), yield (5–1000 g), grind
+setting (0–100) and time (5–600 s). Names take the characters the display's fonts draw:
+ASCII, Latin-1 (umlauts and accents) and a few typographic marks such as – and ’. Add, rename and delete them under **Beans** on the
+web page (with the OTA password), or through the [API](#web-page-and-api). The display's
+recipe editor and the grind suggestion save to them too. They live in a file on the
+flash's `storage` partition and survive restarts and updates; a file that doesn't read
+back is kept as `beans.bad` beside it rather than overwritten. There are no bag photos and
+no scanning: the camera stays off and `/camera.jpg` isn't served. Until a bag is added,
+every shot is timed against the 25–35 s default zone.
+
+With either source, **Beans** on the web page lists the bags and recipes and picks one
+for the display (**Use**).
 
 ## Web Page and API
 
@@ -384,21 +405,36 @@ single self-contained page with light and dark mode and no external requests.
 | `GET /api/history` | Coffee and steam temperature every 10 s for the last hour (oldest first, `0` = no data) and the recent shots |
 | `POST /api/shot-count` | Sets the shot count; form fields `count` and `password` (the OTA password) |
 | `POST /api/brew-range` | Sets the brew range in °C; form fields `min`, `max` and `password` |
-| `GET /diag` | Plain-text diagnostics: version, serial line, reed switch, Open Beans, camera (no password) |
+| `GET /api/beans` | The bags and their recipes, which one is picked, and the source (`local` or `open-beans`); for `local` also the limits |
+| `POST /api/beans/pick` | Picks a bag for the display; `bean`, optionally `recipe` (else its first), `password` |
+| `POST /api/beans` | Stored on the display only: adds a bag, or renames it with `id`; `roaster`, `name`, `password` |
+| `POST /api/beans/delete` | Stored on the display only: deletes a bag and its recipes; `id`, `password` |
+| `POST /api/recipes` | Stored on the display only: adds a recipe to the bag `bean`, or changes the recipe `id`; `name`, `dose`, `yield`, `grind`, `time`, `password` |
+| `POST /api/recipes/delete` | Stored on the display only: deletes a recipe; `id`, `password` |
+| `GET /diag` | Plain-text diagnostics: version, serial line, reed switch, the bean source, camera (no password) |
 | `GET /camera.jpg` | Takes a 1920×1080 still with the camera, with the `X-OTA-Password` header; only when Open Beans is set up |
 | `POST /ota` | A new firmware build, with the `X-OTA-Password` header |
 
 ```bash
 curl http://marax-display.local/api/status
 curl -H "X-OTA-Password: <OTA_PASSWORD>" -o still.jpg http://marax-display.local/camera.jpg
+curl --data-urlencode roaster=Röstwerk --data-urlencode "name=Ethiopia Guji" --data-urlencode password=<OTA_PASSWORD> \
+  http://marax-display.local/api/beans
+curl --data-urlencode "name=Espresso Double" -d bean=1 -d dose=18 -d yield=36 -d grind=12 -d time=28 \
+  --data-urlencode password=<OTA_PASSWORD> http://marax-display.local/api/recipes
 ```
 
-Everything is plain HTTP on your local network. The settings, updates and camera stills
-need the OTA password (it travels unencrypted, like everything else here). A wrong or
-missing one gets `403` from the settings forms and `401` from `/ota` and `/camera.jpg`. The page, `/api/status`, `/api/history` and `/diag` need none.
+The bean changes answer `409` with Open Beans as the source, `400` with a sentence saying
+why when a value doesn't fit, `500` when the display can't store them (see `/diag`), and
+`202` when the change is made but the display takes a few seconds longer to show it.
+
+Everything is plain HTTP on your local network. The settings, bean changes, updates and
+camera stills need the OTA password (it travels unencrypted, like everything else here). A wrong or
+missing one gets `403` from the settings and bean forms and `401` from `/ota` and
+`/camera.jpg`. The page, `/api/status`, `/api/history`, `/api/beans` and `/diag` need none.
 `/diag` shows the firmware version and uptime, what arrives on the serial line and the
 reed switch, the button and I2C bus, how the last Open Beans sync, camera still and scan
-went, and free memory; it shows no passwords, tokens, WiFi details or the Open Beans
+went (or the beans stored on the display and their storage), and free memory; it shows no passwords, tokens, WiFi details or the Open Beans
 address. Anyone on the network can read these, so keep the display on a network you
 trust.
 
@@ -418,7 +454,8 @@ pictures in this README are its output, put into a drawing of the display by
 
 ```bash
 python3 tools/bezel.py sim/out docs/display ready-photo shot-slow brewing warmup \
-  picker-photos editor-changed settling screensaver scan-preview scan-result ready-no-open-beans
+  picker-photos editor-changed settling screensaver scan-preview scan-result \
+  ready-local ready-no-beans picker-local
 ```
 
 The logic without hardware is tested with plain g++, from the repository root:
@@ -428,19 +465,23 @@ g++ -std=c++17 -I timer-p4/src test/machine_test.cpp -o /tmp/machine_test && /tm
 g++ -std=c++17 -I timer-p4/src test/warmup_test.cpp -o /tmp/warmup_test && /tmp/warmup_test
 g++ -std=c++17 -I timer-p4/src test/shot_rules_test.cpp timer-p4/src/shot_rules.c -o /tmp/shot_rules_test && /tmp/shot_rules_test
 g++ -std=c++17 -I timer-p4/src/ui test/ui_format_test.cpp timer-p4/src/ui/ui_format.c -o /tmp/ui_format_test && /tmp/ui_format_test
+g++ -std=c++17 -I timer-p4/src test/local_beans_test.cpp timer-p4/src/local_beans.c -o /tmp/local_beans_test && /tmp/local_beans_test
 ```
 
 They cover the serial-line parser, the end of the warm-up against recorded warm-ups, the
-target zone and grind suggestion, and the number formatting.
+target zone and grind suggestion, the number formatting, and the beans stored on the
+display (what the web page may change, and the file they're kept in).
 
 ## Project Layout
 
 ```
 timer-p4/        the firmware (ESP-IDF), see timer-p4/README.md
   main/          board, display, network, updates, web page, machine link, timer logic,
-                 Open Beans, camera, and app.c, which decides what the screens show
+                 the bean sources (Open Beans or stored on the display), camera, and
+                 app.c, which decides what the screens show
   src/           plain C/C++ shared with the tests: machine.h (serial-line parser),
-                 warmup.h (end of the warm-up), shot_rules.* (target zone, grind suggestion)
+                 warmup.h (end of the warm-up), shot_rules.* (target zone, grind
+                 suggestion), local_beans.* (the beans stored on the display)
   src/ui/        the screens, plain C on LVGL 9, shared by the firmware and sim/
   secrets.h.example
 sim/             renders the screens to PNG on a PC
@@ -457,12 +498,20 @@ MaraX Display is released under the [MIT License](LICENSE).
 
 It includes or builds on:
 
-- [LVGL](https://github.com/lvgl/lvgl) 9.6, MIT License, for the screens (fetched by the
+- [LVGL](https://github.com/lvgl/lvgl) 9.6, MIT License
+  ([`licenses/LVGL-MIT.txt`](licenses/LVGL-MIT.txt)), for the screens (fetched by the
   ESP-IDF component manager and by `sim/Makefile`, not stored here)
+- [esp_littlefs](https://github.com/joltwallet/esp_littlefs) (Copyright 2020 Brian Pugh), MIT
+  License ([`licenses/esp_littlefs-MIT.txt`](licenses/esp_littlefs-MIT.txt)), with
+  [littlefs](https://github.com/littlefs-project/littlefs) (Copyright (c) 2022, The
+  littlefs authors; Copyright (c) 2017, Arm Limited), BSD 3-Clause License
+  ([`licenses/littlefs-BSD-3-Clause.txt`](licenses/littlefs-BSD-3-Clause.txt)), for the
+  beans stored on the display (fetched by the ESP-IDF component manager)
 - [ESP-IDF](https://github.com/espressif/esp-idf) and Espressif's components for the
   panel, touch, WiFi through the C6, mDNS and cJSON (see
   [`timer-p4/main/idf_component.yml`](timer-p4/main/idf_component.yml)), Apache License 2.0
-  (cJSON: MIT)
+  ([`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt)); cJSON (Copyright (c) 2009-2017
+  Dave Gamble and cJSON contributors), MIT License ([`licenses/cJSON-MIT.txt`](licenses/cJSON-MIT.txt))
 - [Space Grotesk](https://github.com/floriankarsten/space-grotesk) (Copyright 2020 The Space
   Grotesk Project Authors) and [Inter](https://github.com/rsms/inter) (Copyright (c) 2016
   The Inter Project Authors), both SIL Open Font License 1.1
