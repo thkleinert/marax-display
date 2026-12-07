@@ -92,3 +92,50 @@ void ui_format_count(char *out, size_t size, uint32_t count) {
   }
   if (size > 0) out[pos < size ? pos : size - 1] = '\0';
 }
+
+void ui_format_ago(char *out, size_t size, int32_t seconds) {
+  if (seconds < 60) {
+    snprintf(out, size, "just now");
+  } else if (seconds < 3600) {
+    snprintf(out, size, "%ld min ago", (long)(seconds / 60));
+  } else if (seconds < 2 * 86400) {
+    snprintf(out, size, "%ld h ago", (long)(seconds / 3600));
+  } else {
+    snprintf(out, size, "%ld days ago", (long)(seconds / 86400));
+  }
+}
+
+void ui_format_average(char *out, size_t size, const uint8_t *seconds, int count) {
+  if (count <= 0) {
+    snprintf(out, size, "--");
+    return;
+  }
+  long sum = 0;
+  for (int i = 0; i < count; i++) sum += seconds[i];
+  // tenths, rounded half up: the times are whole seconds, so no float is needed
+  long tenths = (sum * 10 * 2 + count) / (2L * count);
+  snprintf(out, size, "%ld.%ld s", tenths / 10, tenths % 10);
+}
+
+void ui_format_time(char *out, size_t size, int hour, int minute) {
+  if (hour < 0) {
+    snprintf(out, size, "--:--");
+  } else {
+    snprintf(out, size, "%02d:%02d", hour, minute);
+  }
+}
+
+const char *ui_format_weekday(int weekday) {
+  static const char *const names[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+  return weekday >= 0 && weekday < 7 ? names[weekday] : "";
+}
+
+void ui_format_date(char *out, size_t size, int day, int month, int year) {
+  static const char *const months[] = {"January", "February", "March",     "April",   "May",      "June",
+                                       "July",    "August",   "September", "October", "November", "December"};
+  if (month < 1 || month > 12) {
+    if (size > 0) out[0] = '\0';
+    return;
+  }
+  snprintf(out, size, "%d %s %d", day, months[month - 1], year);
+}

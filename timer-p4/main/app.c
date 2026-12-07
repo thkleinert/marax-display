@@ -16,10 +16,13 @@
 #include "timer_logic.h"
 #include "net.h"
 #include "nvs.h"
+#include "posix_tz.h"
 #include "secrets.h"
 #include "ui.h"
+#include "ui_widget.h"
 
-// POSIX time zone of the kitchen, for the clock. Override in secrets.h if needed.
+// POSIX time zone of the kitchen, for the clock, until one is set on the web page.
+// Override in secrets.h if needed.
 #ifndef TIMEZONE
 #define TIMEZONE "CET-1CEST,M3.5.0,M10.5.0/3"
 #endif
@@ -56,6 +59,12 @@ static bool pick_unsaved;     // picked from another task: saved in update(), on
 static int64_t added_at;      // ms
 #define ADDED_WAIT_MS 10000   // then Ready shows without waiting for the list any longer
 
+// The widget on Ready's right half, as set on the web page or swiped to; -1 until then:
+// the bean card (without beans, the coffee card's whole width and where to add them).
+// And the time zone.
+static int widget_setting = -1;
+static char tz_setting[POSIX_TZ_MAX + 1] = TIMEZONE;
+
 static int64_t now_ms(void) {
   return esp_timer_get_time() / 1000;
 }
@@ -89,6 +98,38 @@ static void load_pick(void) {
   if (nvs_get_i32(nvs, pick_key(false), &value) == ESP_OK) picked_id = value;
   if (nvs_get_i32(nvs, pick_key(true), &value) == ESP_OK) recipe_id = value;
   nvs_close(nvs);
+}
+
+static void load_settings(void) {
+  nvs_handle_t nvs;
+  if (nvs_open("app", NVS_READONLY, &nvs) != ESP_OK) return;
+  int32_t value;
+  if (nvs_get_i32(nvs, "widget", &value) == ESP_OK && value >= 0 && value < UI_WIDGET_COUNT) widget_setting = value;
+  char tz[sizeof(tz_setting)];
+  size_t size = sizeof(tz);
+  if (nvs_get_str(nvs, "tz", tz, &size) == ESP_OK && posix_tz_valid(tz)) snprintf(tz_setting, sizeof(tz_setting), "%s", tz);
+  nvs_close(nvs);
+}
+
+/** Stores a setting, or erases it for the default: an int, or a string if text isn't NULL. */
+static bool store_setting(const char *key, int32_t value, const char *text, bool is_default) {
+  nvs_handle_t nvs;
+  if (nvs_open("app", NVS_READWRITE, &nvs) != ESP_OK) return false;
+  esp_err_t err = is_default ? nvs_erase_key(nvs, key) : text ? nvs_set_str(nvs, key, text) : nvs_set_i32(nvs, key, value);
+  if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK; // the default already
+  if (err == ESP_OK) err = nvs_commit(nvs);
+  nvs_close(nvs);
+  return err == ESP_OK;
+}
+
+/** The widget Ready shows: the one set, else the bean card, with or without beans. */
+static ui_widget_id_t current_widget(void) {
+  return widget_setting >= 0 ? (ui_widget_id_t)widget_setting : UI_WIDGET_BEAN;
+}
+
+static void apply_timezone(void) {
+  setenv("TZ", tz_setting, 1);
+  tzset();
 }
 
 /** Puts the picked bean and recipe into the model, as far as the list still has them. */
@@ -349,6 +390,13 @@ static void on_recipe(uint8_t index) {
   show_ready();
 }
 
+// a swipe over the widget on Ready; Bean without beans shows where to add them
+static void on_widget(ui_widget_id_t next) {
+  widget_setting = next;
+  store_setting("widget", widget_setting, NULL, false);
+  redraw();
+}
+
 /** Puts a recipe as the source stored it into the list and the model. */
 static void take_stored(int id, const ui_recipe_t *stored) {
   if (id == editor_id) editor_values = *stored; // the editor's own save isn't a change from elsewhere
@@ -482,9 +530,18 @@ static bool update_clock(void) {
   time_t now = time(NULL);
   struct tm local;
   localtime_r(&now, &local);
-  if (local.tm_year + 1900 < 2025 || (local.tm_hour == model.hour && local.tm_min == model.minute)) return false;
+  if (local.tm_year + 1900 < 2025) {
+    bool was_known = model.hour >= 0;
+    model.hour = -1; // a time zone that made it unknown, or a clock set back
+    return was_known;
+  }
+  if (local.tm_hour == model.hour && local.tm_min == model.minute && local.tm_mday == model.day) return false;
   model.hour = local.tm_hour;
   model.minute = local.tm_min;
+  model.year = local.tm_year + 1900;
+  model.month = (uint8_t)(local.tm_mon + 1);
+  model.day = (uint8_t)local.tm_mday;
+  model.weekday = (uint8_t)local.tm_wday;
   return true;
 }
 
@@ -499,6 +556,9 @@ static void update(lv_timer_t *timer) {
   uint32_t inactive = lv_display_get_inactive_time(NULL);
   screen = timer_update(&model, inactive);
   bool changed = update_clock();
+  ui_widget_id_t widget = current_widget();
+  changed |= widget != model.widget;
+  model.widget = widget;
   changed |= model.wifi != net_connected();
   model.wifi = net_connected();
   int lit = BRIGHTNESS[brightness];
@@ -568,6 +628,9 @@ void app_start(void) {
 
   load_pick();
   load_brightness();
+  load_settings();
+  apply_timezone(); // before the first update reads the clock
+  model.widget = current_widget();
   apply_pick();
   ui_set_nav_cb(on_nav);
   ui_set_bean_cb(on_bean);
@@ -575,15 +638,51 @@ void app_start(void) {
   ui_set_grind_cb(on_grind);
   ui_set_save_cb(on_save);
   ui_set_scan_cb(on_scan);
+  ui_set_widget_cb(on_widget);
   timer_start();
   update(NULL);
   lv_timer_create(update, 100, NULL);
 }
 
 void app_start_network(void) {
-  setenv("TZ", TIMEZONE, 1);
-  tzset();
   esp_sntp_config_t sntp = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
   esp_netif_sntp_init(&sntp);
   bean_source_start(beans_changed);
+}
+
+void app_get_settings(app_settings_t *out) {
+  display_lock();
+  out->widget = current_widget(); // model.widget follows at the next update
+  out->widget_setting = widget_setting;
+  snprintf(out->tz, sizeof(out->tz), "%s", tz_setting);
+  out->hour = model.hour;
+  out->minute = model.minute;
+  out->year = model.year;
+  out->month = model.month;
+  out->day = model.day;
+  display_unlock();
+}
+
+bool app_set_widget(int widget) {
+  if (widget < -1 || widget >= UI_WIDGET_COUNT) return false;
+  display_lock();
+  widget_setting = widget;
+  bool ok = store_setting("widget", widget, NULL, widget < 0);
+  display_unlock(); // update() shows it
+  return ok;
+}
+
+bool app_set_timezone(const char *tz) {
+  bool is_default = tz[0] == '\0';
+  if (!is_default && !posix_tz_valid(tz)) return false;
+  display_lock(); // the clock and the day's count read the time zone on LVGL's task
+  snprintf(tz_setting, sizeof(tz_setting), "%s", is_default ? TIMEZONE : tz);
+  apply_timezone();
+  bool ok = store_setting("tz", 0, tz_setting, is_default);
+  display_unlock();
+  return ok;
+}
+
+const char *app_default_timezone(void) {
+  return TIMEZONE;
 }

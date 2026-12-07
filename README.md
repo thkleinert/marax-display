@@ -20,6 +20,7 @@ The first version ran on an ESP8266 with a 128×64 OLED; it lives on at the git 
 ## Contents
 
 - [The Screens](#the-screens)
+  - [Widgets](#widgets)
 - [How It Works](#how-it-works)
 - [Hardware](#hardware)
 - [Wiring](#wiring)
@@ -37,7 +38,8 @@ The first version ran on an ESP8266 with a 128×64 OLED; it lives on at the git 
 
 **Ready** shows the coffee (heat exchanger) temperature against the brew range, steam,
 the last shot and today's shots, and next to it the bean you're grinding, with its bag
-photo and the recipe's dose, yield, grind and time. Tap a recipe to switch to it.
+photo and the recipe's dose, yield, grind and time. Tap a recipe to switch to it. The
+right half can show [the shots or the clock](#widgets) instead.
 **Shot done** judges the shot against the recipe's target time and, when it ran fast or
 slow, suggests a grind setting, saved back to the recipe with one tap. It stays for a
 minute.
@@ -90,8 +92,8 @@ side steps the brightness through 100, 60 and 30 %.
 
 **Without Open Beans** the beans and recipes are stored on the display and added on its
 web page. They work like the ones from Open Beans, without bag photos (the bag shows in
-a colour) and without scanning. Until the first bag is added, Ready gives the coffee card
-the whole width, shows the 25–35 s target zone and the web page's address. See
+a colour) and without scanning. Until the first bag is added, Ready (with the widget on
+Automatic or Bean) gives the coffee card the whole width, shows the 25–35 s target zone and the web page's address. See
 [Beans and Recipes](#beans-and-recipes).
 
 <p align="center">
@@ -100,6 +102,33 @@ the whole width, shows the 25–35 s target zone and the web page's address. See
 
 The pictures come from the [simulator](#simulator-and-tests), with drawn stand-ins for
 the bag photos.
+
+### Widgets
+
+<p align="center">
+  <img src="docs/display/ready-shots.png" width="440" alt="Ready with the Shots widget: 6 shots today, the last six as bars against the recipe's target zone, the last shot 28 s twelve minutes ago, the average 28.2 s and the machine's count" />&nbsp;
+  <img src="docs/display/ready-clock.png" width="440" alt="Ready with the Clock widget: 07:42, Monday, 7 December 2026" />
+</p>
+
+The right half of Ready is a widget; the left half, the machine, stays. **Bean** is the
+bean card above. **Shots** shows how many shots today, the recent ones (up to eight) as
+bars against the target zone, the last shot and how long ago it was, their average and
+the machine's count. **Clock** shows the time and the date, large. Choose one on the web
+page under **Settings**, or swipe sideways across the right half to step through them
+(Bean, Shots, Clock and round again; also over the web page's address while there are no
+beans yet). Until one is chosen, it's Bean. The recent shots are kept in memory
+only, so after a restart the bars and the average start again. Brewing and Shot done
+show the recipe whichever widget is chosen.
+
+<p align="center">
+  <img src="docs/display/ready-shots-no-clock.png" width="440" alt="Shots widget before the clock is known: 0 shots since start, no shots since the display started, the last shot 28 s from earlier" />&nbsp;
+  <img src="docs/display/ready-clock-no-clock.png" width="440" alt="Clock widget before the clock is known: a dash, waiting for the time from the network" />
+</p>
+
+The clock comes from the network (NTP, `pool.ntp.org`), in the time zone set on the web
+page (Central European time by default). Until the display has the time, Shots counts
+the shots since the display started (**SINCE START**) instead of today's, and Clock shows a
+dash.
 
 ## How It Works
 
@@ -146,8 +175,9 @@ The vibratory pump makes the reed switch flutter at 50 Hz while it runs, and the
 wire next to it couples a spike into it with every line; the firmware tells the two
 apart (`timer-p4/main/machine_link.cpp`).
 
-The shot count, the last shot, the learned warm-up time, the brew range, the picked bean
-and the brightness are kept in flash and survive power cuts and updates.
+The shot count, the last shot, the learned warm-up time, the brew range, the picked bean,
+the brightness, the widget and the time zone are kept in flash and survive power cuts and
+updates.
 
 ## Hardware
 
@@ -319,7 +349,7 @@ cp timer-p4/secrets.h.example timer-p4/secrets.h
 Fill in your WiFi name and password and choose an OTA password; it protects updates and
 the settings and beans on the web page. Set `OPEN_BEANS_URL` and `OPEN_BEANS_TOKEN`, or
 leave both empty to keep the beans [on the display](#beans-and-recipes). `WIFI_COUNTRY` and `TIMEZONE`
-are optional. `secrets.h` is ignored by git; never commit it.
+are optional; `TIMEZONE` is the clock's time zone until one is set on the web page. `secrets.h` is ignored by git; never commit it.
 
 ### 3. Build
 
@@ -392,6 +422,10 @@ Open **http://marax-display.local** on any device in the same WiFi. The page upd
 every second: status, temperatures, steam target, coffee or steam priority, the warm-up
 progress, a live shot timer, and a chart of the last hour with every shot marked. It's a
 single self-contained page with light and dark mode and no external requests.
+**Settings** sets the brew range, the shot count, the [widget](#widgets) next to the
+temperatures and the clock's time zone, as a POSIX TZ string such as
+`CET-1CEST,M3.5.0,M10.5.0/3` (Central European time, the default) or `GMT0BST,M3.5.0/1,M10.5.0`;
+left empty, it goes back to the default.
 
 <p align="center">
   <img src="docs/screenshots/web-ready.png" width="260" alt="Web page with temperatures, last shot, shot count and an hour of temperature history" />&nbsp;
@@ -405,6 +439,8 @@ single self-contained page with light and dark mode and no external requests.
 | `GET /api/history` | Coffee and steam temperature every 10 s for the last hour (oldest first, `0` = no data) and the recent shots |
 | `POST /api/shot-count` | Sets the shot count; form fields `count` and `password` (the OTA password) |
 | `POST /api/brew-range` | Sets the brew range in °C; form fields `min`, `max` and `password` |
+| `GET /api/settings` | The widget shown on Ready and the one set (`auto` until one is), the widgets there are, the time zone and its default, and the display's local time (`null` until it has the time) |
+| `POST /api/settings` | Sets the widget (`widget`: `auto`, `bean`, `shots` or `clock`) and/or the time zone (`timezone`, a POSIX TZ string, empty for the default); `password` |
 | `GET /api/beans` | The bags and their recipes, which one is picked, and the source (`local` or `open-beans`); for `local` also the limits |
 | `POST /api/beans/pick` | Picks a bag for the display; `bean`, optionally `recipe` (else its first), `password` |
 | `POST /api/beans` | Stored on the display only: adds a bag, or renames it with `id`; `roaster`, `name`, `password` |
@@ -418,6 +454,8 @@ single self-contained page with light and dark mode and no external requests.
 ```bash
 curl http://marax-display.local/api/status
 curl -H "X-OTA-Password: <OTA_PASSWORD>" -o still.jpg http://marax-display.local/camera.jpg
+curl -d widget=clock --data-urlencode timezone=GMT0BST,M3.5.0/1,M10.5.0 --data-urlencode password=<OTA_PASSWORD> \
+  http://marax-display.local/api/settings
 curl --data-urlencode roaster=Röstwerk --data-urlencode "name=Ethiopia Guji" --data-urlencode password=<OTA_PASSWORD> \
   http://marax-display.local/api/beans
 curl --data-urlencode "name=Espresso Double" -d bean=1 -d dose=18 -d yield=36 -d grind=12 -d time=28 \
@@ -431,7 +469,8 @@ why when a value doesn't fit, `500` when the display can't store them (see `/dia
 Everything is plain HTTP on your local network. The settings, bean changes, updates and
 camera stills need the OTA password (it travels unencrypted, like everything else here). A wrong or
 missing one gets `403` from the settings and bean forms and `401` from `/ota` and
-`/camera.jpg`. The page, `/api/status`, `/api/history`, `/api/beans` and `/diag` need none.
+`/camera.jpg`; a widget or time zone the display doesn't know gets `400`. The page,
+`/api/status`, `/api/history`, `GET /api/settings`, `/api/beans` and `/diag` need none.
 `/diag` shows the firmware version and uptime, what arrives on the serial line and the
 reed switch, the button and I2C bus, how the last Open Beans sync, camera still and scan
 went (or the beans stored on the display and their storage), and free memory; it shows no passwords, tokens, WiFi details or the Open Beans
@@ -455,7 +494,8 @@ pictures in this README are its output, put into a drawing of the display by
 ```bash
 python3 tools/bezel.py sim/out docs/display ready-photo shot-slow brewing warmup \
   picker-photos editor-changed settling screensaver scan-preview scan-result \
-  ready-local ready-no-beans picker-local
+  ready-local ready-no-beans picker-local ready-shots ready-clock \
+  ready-shots-no-clock ready-clock-no-clock
 ```
 
 The logic without hardware is tested with plain g++, from the repository root:
@@ -466,11 +506,14 @@ g++ -std=c++17 -I timer-p4/src test/warmup_test.cpp -o /tmp/warmup_test && /tmp/
 g++ -std=c++17 -I timer-p4/src test/shot_rules_test.cpp timer-p4/src/shot_rules.c -o /tmp/shot_rules_test && /tmp/shot_rules_test
 g++ -std=c++17 -I timer-p4/src/ui test/ui_format_test.cpp timer-p4/src/ui/ui_format.c -o /tmp/ui_format_test && /tmp/ui_format_test
 g++ -std=c++17 -I timer-p4/src test/local_beans_test.cpp timer-p4/src/local_beans.c -o /tmp/local_beans_test && /tmp/local_beans_test
+g++ -std=c++17 -I timer-p4/src test/posix_tz_test.cpp timer-p4/src/posix_tz.c -o /tmp/posix_tz_test && /tmp/posix_tz_test
+g++ -std=c++17 -I timer-p4/src test/day_count_test.cpp -o /tmp/day_count_test && /tmp/day_count_test
 ```
 
 They cover the serial-line parser, the end of the warm-up against recorded warm-ups, the
-target zone and grind suggestion, the number formatting, and the beans stored on the
-display (what the web page may change, and the file they're kept in).
+target zone and grind suggestion, the number, time and date formatting, the beans stored
+on the display (what the web page may change, and the file they're kept in), the
+check of the time zone set on the web page, and when today's shot count starts again.
 
 ## Project Layout
 
@@ -481,8 +524,11 @@ timer-p4/        the firmware (ESP-IDF), see timer-p4/README.md
                  app.c, which decides what the screens show
   src/           plain C/C++ shared with the tests: machine.h (serial-line parser),
                  warmup.h (end of the warm-up), shot_rules.* (target zone, grind
-                 suggestion), local_beans.* (the beans stored on the display)
-  src/ui/        the screens, plain C on LVGL 9, shared by the firmware and sim/
+                 suggestion), local_beans.* (the beans stored on the display),
+                 posix_tz.* (the time zone check), day_count.h (when today's
+                 count starts again)
+  src/ui/        the screens and Ready's widgets, plain C on LVGL 9, shared by the
+                 firmware and sim/
   secrets.h.example
 sim/             renders the screens to PNG on a PC
 test/            unit tests, plain g++

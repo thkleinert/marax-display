@@ -1,4 +1,5 @@
 // web page served at http://marax-display.local, polls /api/status every second and /api/history every 10 s while visible;
+// Settings shows /api/settings (the widget on the display, the time zone), loaded with the page and when opened;
 // the Beans section lists /api/beans and, for the beans stored on the display, adds, renames and deletes them
 const char WEB_PAGE[] = R"html(<!doctype html>
 <html lang="en">
@@ -120,6 +121,19 @@ footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 2
         <button>Save</button>
       </form>
       <div class="sub"></div>
+      <div class="label">Next to the temperatures on the display</div>
+      <form data-path="/api/settings">
+        <select name="widget" id="widget" disabled></select>
+        <button id="widgetSave" disabled>Save</button>
+      </form>
+      <div class="sub"></div>
+      <div class="label">Time zone (POSIX TZ, empty for the default)</div>
+      <form data-path="/api/settings">
+        <input name="timezone" id="timezone" autocomplete="off" spellcheck="false">
+        <button>Save</button>
+      </form>
+      <div class="sub"></div>
+      <div class="sub" id="clockNote"></div>
     </details>
   </div>
 
@@ -249,21 +263,40 @@ startPolling();
 // empty settings fields are prefilled with the current values, the forms share the password field
 function prefillSettings() {
   if (!last) return;
-  const values = [last.brewTempMin, last.brewTempMax, last.shotCount];
-  document.querySelectorAll('#settings form input').forEach((input, i) => { if (!input.value) input.value = values[i]; });
+  const values = { min: last.brewTempMin, max: last.brewTempMax, count: last.shotCount };
+  document.querySelectorAll('#settings form input').forEach(input => {
+    if (!input.value && input.name in values) input.value = values[input.name];
+  });
 }
+// the widget and the time zone, from /api/settings with the page and whenever Settings opens;
+// the widget can't be saved before its list has come
+async function loadSettings() {
+  let s;
+  try { s = await (await fetch('/api/settings')).json(); } catch (e) { return; }
+  $('widget').innerHTML = '<option value="auto">Automatic: Bean</option>' +
+    s.widgets.map(w => `<option value="${w.key}">${w.name}</option>`).join('');
+  $('widget').value = s.widgetSetting;
+  $('widget').disabled = $('widgetSave').disabled = false;
+  if (document.activeElement !== $('timezone')) $('timezone').value = s.timezone === s.timezoneDefault ? '' : s.timezone;
+  $('timezone').placeholder = s.timezoneDefault;
+  $('clockNote').textContent = s.localTime ? 'The display\'s clock: ' + s.localTime : 'The display doesn\'t have the time from the network yet.';
+}
+loadSettings();
+$('settings').addEventListener('toggle', () => { if ($('settings').open) loadSettings(); });
 // the password fields share what's typed into either
 const pws = document.querySelectorAll('.pw');
 pws.forEach(p => p.addEventListener('input', () => pws.forEach(q => q.value = p.value)));
 async function post(path, body) {
   body.set('password', pws[0].value);
   const response = await fetch(path, { method: 'POST', body });
-  return [response.ok, await response.text()];
+  return [response.ok, await response.text(), response.status];
 }
 document.querySelectorAll('#settings form').forEach(form => form.addEventListener('submit', async e => {
   e.preventDefault();
-  const [ok, text] = await post(form.dataset.path, new URLSearchParams(new FormData(form)));
+  const [ok, text, status] = await post(form.dataset.path, new URLSearchParams(new FormData(form)));
   form.nextElementSibling.textContent = text;
+  // 500 is set but not stored; a refused save keeps what was typed next to its error
+  if (form.dataset.path === '/api/settings' && (ok || status === 500)) loadSettings();
   if (ok) { pollStatus(); pollHistory(); }
 }));
 

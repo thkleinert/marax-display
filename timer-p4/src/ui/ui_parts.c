@@ -70,6 +70,15 @@ void ui_topbar_set_info(ui_topbar_t *bar, const char *info, bool wifi, bool wifi
   lv_label_set_text(bar->wifi, wifi_on ? UI_ICON_WIFI : UI_ICON_WIFI_OFF);
 }
 
+lv_obj_t *ui_value_tile(lv_obj_t *parent, const char *caption, const lv_font_t *font, int32_t pad_v) {
+  lv_obj_t *tile = ui_card(parent, UI_COLOR_TILE, 14, 0);
+  lv_obj_set_style_pad_hor(tile, 14, 0);
+  lv_obj_set_style_pad_ver(tile, pad_v, 0);
+  ui_flex(tile, LV_FLEX_FLOW_COLUMN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, 2);
+  ui_caption(tile, caption);
+  return ui_label(tile, font, UI_COLOR_TEXT, "");
+}
+
 void ui_scale_create(ui_scale_t *scale, lv_obj_t *parent) {
   lv_obj_t *box = ui_box(parent);
   lv_obj_set_width(box, LV_PCT(100));

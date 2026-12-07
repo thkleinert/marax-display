@@ -23,6 +23,9 @@ void ui_topbar_set_status(ui_topbar_t *bar, const ui_model_t *m);
 /** Info text on the right, wifi: show the WiFi icon. */
 void ui_topbar_set_info(ui_topbar_t *bar, const char *info, bool wifi, bool wifi_on);
 
+/** A tile with a caption over a value, as on Ready; returns the value's label. */
+lv_obj_t *ui_value_tile(lv_obj_t *parent, const char *caption, const lv_font_t *font, int32_t pad_v);
+
 /** The coffee temperature on a scale from 90 to 100 °C with the brew range. */
 typedef struct {
   lv_obj_t *track, *window, *marker, *window_label;

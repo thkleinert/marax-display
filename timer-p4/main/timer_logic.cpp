@@ -11,6 +11,7 @@
 #include "nvs.h"
 #include "../src/machine.h" // parser and medianOf3, tested in test/machine_test.cpp
 #include "../src/warmup.h"  // end of the warm-up, tested in test/warmup_test.cpp
+#include "../src/day_count.h" // when today's count starts again, tested in test/day_count_test.cpp
 
 static const char *TAG = "timer";
 
@@ -57,6 +58,7 @@ static uint32_t shot_ms; // the held shot's time
 static uint32_t shot_count, last_shot_seconds, warmup_seconds = WARMUP_SECONDS;
 static int brew_min = DEFAULT_BREW_TEMP_MIN, brew_max = DEFAULT_BREW_TEMP_MAX;
 static uint32_t shots_today;
+static uint32_t shots_since_start; // for the shots widget while the clock is unknown, not stored
 static int32_t today; // yyyymmdd the count is for, 0 while the clock is unknown
 
 static bool warming_up, warmup_from_cold, warmup_decided;
@@ -149,11 +151,22 @@ static int32_t local_date(void) {
   return (tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday;
 }
 
-/** Starts a new day's count once the date is known and has moved on. */
+/**
+ * Starts a new day's count once the date is known and has moved forward. A date up to two
+ * days before the count's (a time zone further west set on the web page, just after
+ * midnight) keeps the count and its date: it's still that day's, and it rolls when the date
+ * passes it. Further back, the count's date was wrong and the new date starts a new day.
+ */
 static void roll_day(void) {
   int32_t date = local_date();
   if (date == 0 || date == today) return;
-  if (today != 0) shots_today = 0; // a count from before the clock was known stays with the first day
+  if (today == 0) { // a count from before the clock was known stays with the first day
+    today = date;
+    save();
+    return;
+  }
+  if (!day_count::new_day(today, date)) return;
+  shots_today = 0;
   today = date;
   save();
 }
@@ -238,6 +251,7 @@ static void update_pump(int64_t now) {
   shot_count++;
   roll_day();
   shots_today++;
+  shots_since_start++;
   recent[recent_next] = {pump_last_active_ms, seconds};
   recent_next = (recent_next + 1) % RECENT_SHOTS;
   if (recent_count < RECENT_SHOTS) recent_count++;
@@ -368,6 +382,9 @@ timer_screen_t timer_update(ui_model_t *m, uint32_t inactive_ms) {
     m->recent_shots[i] = (uint8_t)(s > 255 ? 255 : s);
   }
   m->recent_count = (uint8_t)n;
+  m->shots_since_start = shots_since_start;
+  m->last_shot_ago =
+      recent_count ? (int32_t)((now - recent[(recent_next + RECENT_SHOTS - 1) % RECENT_SHOTS].end_ms) / 1000) : -1;
   m->shot_number = shot_count;
 
   bool brewing = pump_running && now - pump_start_ms >= BREW_SCREEN_DELAY;

@@ -29,6 +29,21 @@ void ui_format_count(char *out, size_t size, uint32_t count);
 /** Upper case for captions, Latin-1 letters included: "Rösterei" → "RÖSTEREI". ß stays. */
 void ui_format_upper(char *out, size_t size, const char *text);
 
+/** How long ago, for the shots widget: "just now", "12 min ago", "3 h ago", "2 days ago". */
+void ui_format_ago(char *out, size_t size, int32_t seconds);
+
+/** The mean of shot times with one decimal, "27.4 s"; "--" for none. */
+void ui_format_average(char *out, size_t size, const uint8_t *seconds, int count);
+
+/** The clock, "07:42"; "--:--" while the time isn't known (hour < 0). */
+void ui_format_time(char *out, size_t size, int hour, int minute);
+
+/** The weekday, 0 = Sunday: "Monday"; "" out of range. */
+const char *ui_format_weekday(int weekday);
+
+/** A date in words: "7 December 2026"; "" for a month out of range. */
+void ui_format_date(char *out, size_t size, int day, int month, int year);
+
 #ifdef __cplusplus
 }
 #endif

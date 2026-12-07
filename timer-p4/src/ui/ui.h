@@ -31,6 +31,17 @@ typedef struct {
   float step;
 } ui_limits_t;
 
+/**
+ * What the right half of the Ready screen shows, see ui_widget.h. The firmware picks it
+ * (the setting on the web page, by default the bean card).
+ */
+typedef enum {
+  UI_WIDGET_BEAN,  // the bean being ground and its recipes
+  UI_WIDGET_SHOTS, // today's shots, the last one, the average
+  UI_WIDGET_CLOCK, // time and date
+  UI_WIDGET_COUNT
+} ui_widget_id_t;
+
 /** Where the bags and recipes come from, see main/bean_source.h. */
 typedef enum {
   UI_BEANS_OPEN_BEANS, // Open Beans: bag photos, a sync line and scanning new bags
@@ -69,6 +80,10 @@ typedef struct {
   uint16_t shots_today;
   int hour; // local time, -1 while unknown
   int minute;
+  int year; // the local date, while hour >= 0
+  uint8_t month;   // 1-12
+  uint8_t day;     // 1-31
+  uint8_t weekday; // 0 = Sunday
   bool wifi;
 
   ui_bean_source_t source;
@@ -93,6 +108,10 @@ typedef struct {
   uint8_t hold_left;    // % of the shot screen's hold time still to go
   uint8_t recent_shots[UI_RECENT_SHOTS]; // s, oldest first, the shot just pulled last
   uint8_t recent_count;
+  uint32_t shots_since_start; // shots since the display started
+  int32_t last_shot_ago;      // s since the last of those ended, -1 without one
+
+  ui_widget_id_t widget; // what Ready shows on the right
 } ui_model_t;
 
 /** Called when a recipe is tapped on the Ready screen. */
@@ -199,7 +218,11 @@ void ui_show_scan(const ui_scan_t *scan);
 void ui_scan_set_image(const lv_image_dsc_t *image);
 void ui_set_scan_cb(ui_scan_cb_t cb);
 
+/** Called when the widget on Ready is swiped away, with the one asked for next. */
+typedef void (*ui_widget_cb_t)(ui_widget_id_t next);
+
 void ui_set_recipe_cb(ui_recipe_cb_t cb);
+void ui_set_widget_cb(ui_widget_cb_t cb);
 void ui_set_grind_cb(ui_grind_cb_t cb);
 void ui_set_nav_cb(ui_nav_cb_t cb);
 void ui_set_bean_cb(ui_bean_cb_t cb);
