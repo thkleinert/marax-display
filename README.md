@@ -507,12 +507,13 @@ g++ -std=c++17 -I timer-p4/src test/shot_rules_test.cpp timer-p4/src/shot_rules.
 g++ -std=c++17 -I timer-p4/src/ui test/ui_format_test.cpp timer-p4/src/ui/ui_format.c -o /tmp/ui_format_test && /tmp/ui_format_test
 g++ -std=c++17 -I timer-p4/src test/local_beans_test.cpp timer-p4/src/local_beans.c -o /tmp/local_beans_test && /tmp/local_beans_test
 g++ -std=c++17 -I timer-p4/src test/posix_tz_test.cpp timer-p4/src/posix_tz.c -o /tmp/posix_tz_test && /tmp/posix_tz_test
+g++ -std=c++17 -I timer-p4/src test/day_count_test.cpp -o /tmp/day_count_test && /tmp/day_count_test
 ```
 
 They cover the serial-line parser, the end of the warm-up against recorded warm-ups, the
 target zone and grind suggestion, the number, time and date formatting, the beans stored
-on the display (what the web page may change, and the file they're kept in), and the
-check of the time zone set on the web page.
+on the display (what the web page may change, and the file they're kept in), the
+check of the time zone set on the web page, and when today's shot count starts again.
 
 ## Project Layout
 
@@ -524,7 +525,8 @@ timer-p4/        the firmware (ESP-IDF), see timer-p4/README.md
   src/           plain C/C++ shared with the tests: machine.h (serial-line parser),
                  warmup.h (end of the warm-up), shot_rules.* (target zone, grind
                  suggestion), local_beans.* (the beans stored on the display),
-                 posix_tz.* (the time zone check)
+                 posix_tz.* (the time zone check), day_count.h (when today's
+                 count starts again)
   src/ui/        the screens and Ready's widgets, plain C on LVGL 9, shared by the
                  firmware and sim/
   secrets.h.example

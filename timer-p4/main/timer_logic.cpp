@@ -11,6 +11,7 @@
 #include "nvs.h"
 #include "../src/machine.h" // parser and medianOf3, tested in test/machine_test.cpp
 #include "../src/warmup.h"  // end of the warm-up, tested in test/warmup_test.cpp
+#include "../src/day_count.h" // when today's count starts again, tested in test/day_count_test.cpp
 
 static const char *TAG = "timer";
 
@@ -151,14 +152,21 @@ static int32_t local_date(void) {
 }
 
 /**
- * Starts a new day's count once the date is known and has moved forward. A date before
- * the count's (a time zone further west set on the web page, just after midnight) keeps
- * the count and its date: it's still that day's, and it rolls when the date passes it.
+ * Starts a new day's count once the date is known and has moved forward. A date up to two
+ * days before the count's (a time zone further west set on the web page, just after
+ * midnight) keeps the count and its date: it's still that day's, and it rolls when the date
+ * passes it. Further back, the count's date was wrong and the new date starts a new day.
  */
 static void roll_day(void) {
   int32_t date = local_date();
-  if (date == 0 || date <= today) return;
-  if (today != 0) shots_today = 0; // a count from before the clock was known stays with the first day
+  if (date == 0 || date == today) return;
+  if (today == 0) { // a count from before the clock was known stays with the first day
+    today = date;
+    save();
+    return;
+  }
+  if (!day_count::new_day(today, date)) return;
+  shots_today = 0;
   today = date;
   save();
 }

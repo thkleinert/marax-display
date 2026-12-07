@@ -113,6 +113,7 @@ main/              the firmware: board.c (panel, touch, backlight), display.c (L
 src/machine.h      the serial-line parser (test/machine_test.cpp)
 src/warmup.h       the end of the warm-up (test/warmup_test.cpp)
 src/posix_tz.*     the check of a time zone from the web page (test/posix_tz_test.cpp)
+src/day_count.h    when today's shot count starts again (test/day_count_test.cpp)
 src/ui/            the screens, plain C on LVGL 9, shared by the firmware and sim/
   ui.h             the model the firmware fills and the calls to show screens
   ui_theme.h       colours, icons and small builders
