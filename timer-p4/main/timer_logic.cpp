@@ -150,10 +150,14 @@ static int32_t local_date(void) {
   return (tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday;
 }
 
-/** Starts a new day's count once the date is known and has moved on. */
+/**
+ * Starts a new day's count once the date is known and has moved forward. A date before
+ * the count's (a time zone further west set on the web page, just after midnight) keeps
+ * the count and its date: it's still that day's, and it rolls when the date passes it.
+ */
 static void roll_day(void) {
   int32_t date = local_date();
-  if (date == 0 || date == today) return;
+  if (date == 0 || date <= today) return;
   if (today != 0) shots_today = 0; // a count from before the clock was known stays with the first day
   today = date;
   save();
