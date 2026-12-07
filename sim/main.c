@@ -450,7 +450,7 @@ int main(int argc, char **argv) {
   render();
   failed |= write_png(out, "warmup-first");
 
-  // out of the brew range, both ways
+  // out of the brew range, both ways, and settling below it after a shot
   m = ready_model();
   m.status = UI_STATUS_COOLING;
   m.hx_temp = 98;
@@ -458,6 +458,10 @@ int main(int argc, char **argv) {
   ui_show_out_of_range(&m);
   render();
   failed |= write_png(out, "settling");
+  m.hx_temp = 91; // below the range, finding back after a shot
+  ui_show_out_of_range(&m);
+  render();
+  failed |= write_png(out, "settling-below");
   m.status = UI_STATUS_HEATING;
   m.hx_temp = 88;
   ui_show_out_of_range(&m);

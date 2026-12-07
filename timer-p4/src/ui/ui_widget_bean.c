@@ -55,6 +55,7 @@ static void tabs_scrolled(lv_event_t *e) {
 #define TABS_PAD 4    // the strip's padding
 #define FADE_WIDTH 28 // over the padding and the edge of the tabs
 #define TAB_HEIGHT 36
+#define TAB_TEXT_MAX 136
 
 static lv_obj_t *create_fade(bool left) {
   // floating: stays over the edge while the tabs scroll, outside the layout; not
@@ -144,7 +145,8 @@ static void create(lv_obj_t *slot, lv_obj_t *corner) {
     lv_obj_set_clickable(tab, true);
     lv_obj_add_event_cb(tab, tab_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
     lv_obj_t *label = ui_label(tab, &font_inter_semibold_14, UI_COLOR_MUTED, "");
-    lv_obj_set_style_max_width(label, 136, 0);
+    // one line: a sized label cuts a long name off with "…", see set_tab_text
+    lv_obj_set_height(label, lv_font_get_line_height(&font_inter_semibold_14));
     lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_center(label);
     r.tab[i] = tab;
@@ -192,6 +194,16 @@ static void create(lv_obj_t *slot, lv_obj_t *corner) {
   lv_obj_add_event_cb(r.no_bean, ui_nav_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)UI_NAV_PICKER);
 }
 
+/** A tab's name, as wide as it is up to TAB_TEXT_MAX, then cut off with "…". A label only
+ *  dots what doesn't fit its own size: with its width from the text it would wrap instead. */
+static void set_tab_text(lv_obj_t *label, const char *text) {
+  lv_point_t size;
+  lv_text_get_size(&size, text, &font_inter_semibold_14, lv_obj_get_style_text_letter_space(label, 0), 0,
+                   LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  lv_obj_set_width(label, size.x < TAB_TEXT_MAX ? size.x : TAB_TEXT_MAX);
+  lv_label_set_text(label, text);
+}
+
 static bool update(const ui_model_t *m) {
   bool local = m->source == UI_BEANS_LOCAL;
   if (!m->beans) {
@@ -237,7 +249,7 @@ static bool update(const ui_model_t *m) {
     ui_hide(r.tab[t], t >= b->recipe_count);
     if (t >= b->recipe_count) continue;
     bool on = t == selected;
-    lv_label_set_text(r.tab_label[t], b->recipes[t].name);
+    set_tab_text(r.tab_label[t], b->recipes[t].name);
     lv_obj_set_style_bg_opa(r.tab[t], on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     lv_obj_set_style_text_color(r.tab_label[t], lv_color_hex(on ? UI_COLOR_TEXT : UI_COLOR_MUTED), 0);
   }
