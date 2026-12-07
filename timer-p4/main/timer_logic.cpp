@@ -300,7 +300,7 @@ static ui_status_t status(void) {
   bool after_pump = since_pump >= 0 && since_pump < SETTLE_TIME;
   // the trend compares with a minute ago, from before the pump stopped: no READY on it yet,
   // or a flush passing through the range on its way up would end the settling early
-  if (after_pump && since_pump < TREND_SAMPLE_INTERVAL * (TREND_SAMPLES - 1)) rising = true;
+  if (after_pump && since_pump < TREND_SAMPLE_INTERVAL * TREND_SAMPLES + PUMP_STOP_DELAY) rising = true;
   switch (brew_status::decide(machine.hxTemp, rising, brew_min, brew_max, machine.steamTemp, steam_min, after_pump)) {
   case brew_status::HEATING: return UI_STATUS_HEATING;
   case brew_status::SETTLING: return UI_STATUS_COOLING;
