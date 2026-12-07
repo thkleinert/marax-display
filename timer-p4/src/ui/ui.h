@@ -33,7 +33,7 @@ typedef struct {
 
 /**
  * What the right half of the Ready screen shows, see ui_widget.h. The firmware picks it
- * (the setting on the web page, by default the bean card, or the shots without beans).
+ * (the setting on the web page, by default the bean card).
  */
 typedef enum {
   UI_WIDGET_BEAN,  // the bean being ground and its recipes

@@ -28,7 +28,8 @@ typedef struct {
    * slot while update() returns false; most widgets leave it empty. Everything the
    * previous widget built in both is gone. Taps: add LVGL events to the widget's own
    * objects (ui_nav_clicked asks the firmware for a screen); a horizontal swipe over the
-   * slot is Ready's, it switches widgets.
+   * slot is Ready's, it switches widgets, and so is one over the corner's side of the coffee
+   * card while the slot is hidden (keep the corner's objects unclickable for it).
    */
   void (*create)(lv_obj_t *slot, lv_obj_t *corner);
 

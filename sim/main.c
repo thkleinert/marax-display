@@ -406,7 +406,14 @@ int main(int argc, char **argv) {
   render();
   failed |= write_png(out, "ready-no-beans");
   tap(600, 135);
+  tap(200, 200);
   printf("    (expected: nothing)\n");
+  // the Bean widget hides its slot: a swipe where it would be still steps on, one on the
+  // temperature doesn't
+  swipe(700, 300, 560, 300);
+  swipe(560, 135, 700, 135);
+  swipe(300, 300, 160, 300);
+  printf("    (expected: shots, clock)\n");
 
   // beans stored on the display: no photo, the bag's colour instead
   m = local_model();
@@ -569,6 +576,8 @@ int main(int argc, char **argv) {
   tap(600, 135); // the name
   tap(600, 240); // a recipe value: nothing
   tap(620, 416); // Adjust recipe
+  tap(200, 200); // the temperature: nothing
+  swipe(300, 300, 160, 300); // on the coffee card, beside the widget: nothing
   printf("    (expected: picker, picker, editor)\n");
 
   // recipe editor, untouched and after a few taps on + (yield twice, grind once)
@@ -722,6 +731,20 @@ int main(int argc, char **argv) {
   ui_show_ready(&m);
   render();
   failed |= write_png(out, "ready-shots-no-clock");
+  // many shots: the count and its unit still fit, with the clock and without
+  m.shots_since_start = 123;
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "ready-shots-123");
+  m.shots_since_start = 12345;
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "ready-shots-12345");
+  m.hour = 7;
+  m.shots_today = 12345;
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "ready-shots-12345-today");
   // no beans at all: the shots widget, the default zone on its chart
   m = local_model();
   m.beans = m.has_bean = false;
@@ -733,6 +756,8 @@ int main(int argc, char **argv) {
   ui_show_ready(&m);
   render();
   failed |= write_png(out, "ready-shots-no-beans");
+  swipe(560, 300, 700, 300);
+  printf("    (expected: bean)\n");
   m = ready_model();
   m.widget = UI_WIDGET_CLOCK;
   ui_show_ready(&m);

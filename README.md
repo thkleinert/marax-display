@@ -92,9 +92,8 @@ side steps the brightness through 100, 60 and 30 %.
 
 **Without Open Beans** the beans and recipes are stored on the display and added on its
 web page. They work like the ones from Open Beans, without bag photos (the bag shows in
-a colour) and without scanning. Until the first bag is added, Ready shows the
-[Shots widget](#widgets); with the Bean widget chosen, it gives the coffee card the whole
-width instead and shows the 25–35 s target zone and the web page's address. See
+a colour) and without scanning. Until the first bag is added, Ready gives the coffee card
+the whole width, shows the 25–35 s target zone and the web page's address. See
 [Beans and Recipes](#beans-and-recipes).
 
 <p align="center">
@@ -115,20 +114,20 @@ The right half of Ready is a widget; the left half, the machine, stays. **Bean**
 bean card above. **Shots** shows how many shots today, the recent ones (up to eight) as
 bars against the target zone, the last shot and how long ago it was, their average and
 the machine's count. **Clock** shows the time and the date, large. Choose one on the web
-page under **Settings**, or swipe sideways across the right half to step through them.
-Until one is chosen, it's Bean, or Shots while there are no beans at all (no Open Beans
-and no bag stored yet); a swipe then skips Bean. The recent shots are kept in memory
+page under **Settings**, or swipe sideways across the right half to step through them
+(Bean, Shots, Clock and round again; also over the web page's address while there are no
+beans yet). Until one is chosen, it's Bean. The recent shots are kept in memory
 only, so after a restart the bars and the average start again. Brewing and Shot done
 show the recipe whichever widget is chosen.
 
 <p align="center">
-  <img src="docs/display/ready-shots-no-clock.png" width="440" alt="Shots widget before the clock is known: RECENT, 0 shots since start, no shots since the display started, the last shot 28 s from earlier" />&nbsp;
+  <img src="docs/display/ready-shots-no-clock.png" width="440" alt="Shots widget before the clock is known: 0 shots since start, no shots since the display started, the last shot 28 s from earlier" />&nbsp;
   <img src="docs/display/ready-clock-no-clock.png" width="440" alt="Clock widget before the clock is known: a dash, waiting for the time from the network" />
 </p>
 
 The clock comes from the network (NTP, `pool.ntp.org`), in the time zone set on the web
 page (Central European time by default). Until the display has the time, Shots counts
-the shots since the display started (**RECENT**) instead of today's, and Clock shows a
+the shots since the display started (**SINCE START**) instead of today's, and Clock shows a
 dash.
 
 ## How It Works

@@ -60,7 +60,8 @@ static int64_t added_at;      // ms
 #define ADDED_WAIT_MS 10000   // then Ready shows without waiting for the list any longer
 
 // The widget on Ready's right half, as set on the web page or swiped to; -1 until then:
-// the bean card, or the shots while there are no beans to pick. And the time zone.
+// the bean card (without beans, the coffee card's whole width and where to add them).
+// And the time zone.
 static int widget_setting = -1;
 static char tz_setting[POSIX_TZ_MAX + 1] = TIMEZONE;
 
@@ -121,10 +122,9 @@ static bool store_setting(const char *key, int32_t value, const char *text, bool
   return err == ESP_OK;
 }
 
-/** The widget Ready shows: the one set, else the bean card, or the shots without beans. */
+/** The widget Ready shows: the one set, else the bean card, with or without beans. */
 static ui_widget_id_t current_widget(void) {
-  if (widget_setting >= 0) return (ui_widget_id_t)widget_setting;
-  return model.beans ? UI_WIDGET_BEAN : UI_WIDGET_SHOTS;
+  return widget_setting >= 0 ? (ui_widget_id_t)widget_setting : UI_WIDGET_BEAN;
 }
 
 static void apply_timezone(void) {
@@ -390,10 +390,8 @@ static void on_recipe(uint8_t index) {
   show_ready();
 }
 
-// a swipe over the widget on Ready; the bean card is skipped while it would have nothing to show
+// a swipe over the widget on Ready; Bean without beans shows where to add them
 static void on_widget(ui_widget_id_t next) {
-  int step = ((int)next - (int)model.widget + UI_WIDGET_COUNT) % UI_WIDGET_COUNT == 1 ? 1 : UI_WIDGET_COUNT - 1;
-  if (next == UI_WIDGET_BEAN && !model.beans) next = (ui_widget_id_t)((next + step) % UI_WIDGET_COUNT);
   widget_setting = next;
   store_setting("widget", widget_setting, NULL, false);
   redraw();

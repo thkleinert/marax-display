@@ -193,7 +193,7 @@ by 0.5 and time by 1 s. Each source keeps its own picked bean in NVS.
 `app.c` sets `model.source`, and `model.beans` while there's something to pick: always
 with Open Beans, with the local source once a bag is stored. Without, the Bean widget
 leaves its slot empty: Ready shows the default target zone and, for the local source, the
-web page's address (and until a widget is chosen, Ready shows Shots instead); the brewing screen names that zone, and `on_nav` ignores the picker. Only Open
+web page's address; the brewing screen names that zone, and `on_nav` ignores the picker. Only Open
 Beans scans: without it the picker has no scan card, `on_nav` ignores the scan, the
 camera task isn't started and `/camera.jpg` isn't registered.
 
@@ -202,8 +202,9 @@ camera task isn't started and `/camera.jpg` isn't registered.
 Ready's right half is a slot for one widget (`src/ui/ui_widget.h`); the left half, the
 machine, stays. `model.widget` says which one, and `app.c` fills it: the one set on the
 web page (`POST /api/settings`) or swiped to, stored in NVS (`app`/`widget`), else Bean,
-or Shots while `model.beans` is false. Ready builds a widget when it's first shown and
-deletes it again when another one takes its place, so only one is in memory.
+so a display without beans looks as it did before widgets. Ready builds a widget when
+it's first shown and deletes it again when another one takes its place, so only one is in
+memory.
 
 ```c
 typedef struct {
@@ -225,7 +226,9 @@ To add one:
    Ready, about once a second, and returns true. Return false when there's nothing to
    show: Ready then gives the coffee card the whole width and shows `corner`, a box at its
    top right (the Bean widget says there where to add beans). Taps go on the widget's own
-   objects; `ui_nav_clicked` asks for a screen. A sideways swipe is Ready's.
+   objects; `ui_nav_clicked` asks for a screen. A sideways swipe is Ready's, over the slot
+   or, while the slot is hidden, over the right part of the coffee card, so the swipe
+   always leads on to the next widget; keep the corner's objects unclickable.
 3. Its entry in the list in `src/ui/ui_widget.c`. The web page lists it from
    `GET /api/settings`, and the swipe steps through the list's order.
 4. What it needs that the model doesn't have yet: a field in `ui_model_t`, filled in

@@ -25,7 +25,7 @@ void app_get_pick(int *bean_id, int *recipe_id);
 /** The display's settings for the web page. */
 typedef struct {
   int widget;         // ui_widget_id_t shown on Ready
-  int widget_setting; // as set, -1 for the default (bean card, or shots without beans)
+  int widget_setting; // as set, -1 for the default (the bean card)
   char tz[POSIX_TZ_MAX + 1]; // the time zone, POSIX TZ
   int hour, minute; // local time, hour -1 while unknown
   int year, month, day;
@@ -33,7 +33,7 @@ typedef struct {
 
 void app_get_settings(app_settings_t *out);
 
-/** The widget on Ready, a ui_widget_id_t or -1 for the default. False if it isn't stored. */
+/** The widget on Ready, a ui_widget_id_t or -1 for the default. False if it isn't stored; it's used even then. */
 bool app_set_widget(int widget);
 
 /**

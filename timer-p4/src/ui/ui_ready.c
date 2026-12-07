@@ -24,6 +24,7 @@ static struct {
   lv_obj_t *steam, *last_shot, *today, *zone;
   lv_obj_t *slot, *corner; // the widget's, see ui_widget.h
   const ui_widget_t *widget; // the one built in them, NULL before the first
+  int32_t press_x;           // where the last press on the coffee card started, screen x
 } r;
 
 static ui_widget_cb_t widget_cb;
@@ -32,14 +33,35 @@ void ui_set_widget_cb(ui_widget_cb_t cb) {
   widget_cb = cb;
 }
 
-// a swipe sideways over the widget asks for the next or the previous one
-static void slot_gesture(lv_event_t *e) {
+/** A sideways swipe asks for the next or the previous widget. */
+static void swipe_widget(void) {
   lv_indev_t *indev = lv_indev_active();
   lv_dir_t dir = indev ? lv_indev_get_gesture_dir(indev) : LV_DIR_NONE;
   if (!r.widget || (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT)) return;
   lv_indev_wait_release(indev); // the swipe is no tap on what it started on
   int step = dir == LV_DIR_LEFT ? 1 : UI_WIDGET_COUNT - 1;
   if (widget_cb) widget_cb((ui_widget_id_t)((r.widget->id + step) % UI_WIDGET_COUNT));
+}
+
+// a swipe over the widget's slot
+static void slot_gesture(lv_event_t *e) {
+  swipe_widget();
+}
+
+// While the widget hides its slot, the coffee card has the whole width: a swipe that
+// starts where the slot would be (the right part, under the corner) still switches, so
+// no widget can leave Ready without a way back. The card has no taps of its own.
+static void coffee_pressed(lv_event_t *e) {
+  lv_point_t point;
+  lv_indev_get_point(lv_indev_active(), &point);
+  r.press_x = point.x;
+}
+
+static void coffee_gesture(lv_event_t *e) {
+  if (!lv_obj_is_hidden(r.slot)) return;
+  lv_area_t corner;
+  lv_obj_get_coords(r.corner, &corner);
+  if (r.press_x >= corner.x1) swipe_widget();
 }
 
 static void create_coffee_card(lv_obj_t *parent) {
@@ -49,6 +71,10 @@ static void create_coffee_card(lv_obj_t *parent) {
   lv_obj_set_height(card, LV_PCT(100));
   lv_obj_set_flex_grow(card, 1);
   ui_flex(card, LV_FLEX_FLOW_COLUMN, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, 0);
+  lv_obj_set_clickable(card, true); // for the swipe, see coffee_gesture
+  lv_obj_set_gesture_bubble(card, false);
+  lv_obj_add_event_cb(card, coffee_pressed, LV_EVENT_PRESSED, NULL);
+  lv_obj_add_event_cb(card, coffee_gesture, LV_EVENT_GESTURE, NULL);
 
   lv_obj_t *top = ui_box(card);
   ui_flex(top, LV_FLEX_FLOW_COLUMN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 10);

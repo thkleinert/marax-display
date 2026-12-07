@@ -15,7 +15,7 @@
 #define CHART_HEIGHT 100
 
 static struct {
-  lv_obj_t *caption, *count, *unit;
+  lv_obj_t *card, *caption, *row, *count, *unit;
   lv_obj_t *chart, *band, *bars[UI_RECENT_SHOTS], *bar_labels[UI_RECENT_SHOTS], *empty;
   lv_obj_t *last, *last_ago, *average, *average_of;
   lv_obj_t *total;
@@ -33,6 +33,7 @@ static lv_obj_t *tile(lv_obj_t *parent, const char *caption, lv_obj_t **sub) {
 
 static void create(lv_obj_t *slot, lv_obj_t *corner) {
   lv_obj_t *card = ui_card(slot, UI_COLOR_CARD, 20, 0);
+  s.card = card;
   lv_obj_set_size(card, LV_PCT(100), LV_PCT(100));
   lv_obj_set_style_pad_hor(card, 20, 0);
   lv_obj_set_style_pad_ver(card, 18, 0);
@@ -42,6 +43,7 @@ static void create(lv_obj_t *slot, lv_obj_t *corner) {
   ui_flex(head, LV_FLEX_FLOW_COLUMN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 0);
   s.caption = ui_caption(head, "");
   lv_obj_t *row = ui_box(head);
+  s.row = row;
   ui_flex(row, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, 10);
   s.count = ui_label(row, &font_sg_digits_80, UI_COLOR_TEXT, "");
   lv_obj_set_style_text_letter_space(s.count, -2, 0);
@@ -110,9 +112,20 @@ static void update_chart(const ui_model_t *m) {
 static bool update(const ui_model_t *m) {
   bool clock = m->hour >= 0;
   uint32_t count = clock ? m->shots_today : m->shots_since_start;
-  lv_label_set_text(s.caption, clock ? "TODAY" : "RECENT");
+  // when they're counted goes in the caption, so the line stays short: "6 shots"; with four
+  // or five digits "shots" doesn't fit next to them as well and joins the caption
+  const char *unit = count == 1 ? "shot" : "shots";
+  lv_label_set_text(s.caption, clock ? "TODAY" : "SINCE START");
   lv_label_set_text_fmt(s.count, "%lu", (unsigned long)count);
-  lv_label_set_text(s.unit, clock ? (count == 1 ? "shot" : "shots") : (count == 1 ? "shot since start" : "shots since start"));
+  lv_label_set_text(s.unit, unit);
+  ui_hide(s.unit, false);
+  lv_obj_update_layout(s.card);
+  if (lv_obj_get_width(s.row) > lv_obj_get_content_width(s.card)) {
+    ui_hide(s.unit, true);
+    char caption[32];
+    ui_format_upper(caption, sizeof(caption), unit);
+    lv_label_set_text_fmt(s.caption, "%s %s", caption, clock ? "TODAY" : "SINCE START");
+  }
 
   update_chart(m);
 
