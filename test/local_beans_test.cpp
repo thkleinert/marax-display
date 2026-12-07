@@ -72,6 +72,21 @@ int main() {
   expect("a control character is refused", local_beans_add_bag(&lb, "", "Tab\there", NULL) != NULL, 1);
   expect("broken UTF-8 is refused", local_beans_add_bag(&lb, "", "\xC3(", NULL) != NULL, 1);
   expect("an overlong UTF-8 form is refused", local_beans_add_bag(&lb, "", "\xC0\xAF", NULL) != NULL, 1);
+  // only what the display's text fonts draw: ASCII, Latin-1 and a few marks
+  const char *const drawn[] = {"Café ÿ \u00A0°", "Single – Origin …", "“House” ’s → −"};
+  for (const char *name : drawn) {
+    expect(name, local_beans_rename_bag(&lb, other, "", name) == NULL, 1);
+  }
+  const char *const undrawn[] = {"Łódź", "Kaffee ☕", "Bean 😀", "soft\u00ADhyphen" /* Inter has none */,
+                                 "日本", "del\x7F", "€ 5"};
+  for (const char *name : undrawn) {
+    expect(name, local_beans_add_bag(&lb, "", name, NULL) != NULL, 1);
+    expect("as a roaster too", local_beans_add_bag(&lb, name, "x", NULL) != NULL, 1);
+  }
+  local_recipe_t undrawn_recipe = recipe("Espresso ☕", 18, 36, 12, 28);
+  expect("a recipe's name too", local_beans_add_recipe(&lb, bag, &undrawn_recipe, NULL) != NULL, 1);
+  expect_text("with the message", local_beans_add_bag(&lb, "", "☕", NULL),
+              "The bean's name has characters the display can't take.");
   expect("a refused bag adds nothing", lb.count, 2);
   expect("renaming keeps the id", local_beans_rename_bag(&lb, other, "Roastery B", "Espresso Blend") == NULL, 1);
   expect_text("and changes the name", lb.bags[1].name, "Espresso Blend");

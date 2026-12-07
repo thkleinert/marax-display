@@ -15,12 +15,27 @@ void local_beans_init(local_beans_t *lb) {
   lb->next_id = 1;
 }
 
-/** Well-formed UTF-8 without control characters. */
+/**
+ * Whether the display's text fonts all draw it: those its names show in (font_sg_semibold_*,
+ * font_inter_*), made by tools/make-fonts.sh from its TEXT range: printable ASCII, Latin-1
+ * (Inter has no soft hyphen, U+00AD) and a few typographic marks.
+ */
+static bool drawable(uint32_t cp) {
+  static const uint16_t MARKS[] = {0x2009, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C,
+                                   0x201D, 0x2026, 0x2190, 0x2192, 0x2212};
+  if ((cp >= 0x20 && cp <= 0x7E) || (cp >= 0xA0 && cp <= 0xFF && cp != 0xAD)) return true;
+  for (size_t i = 0; i < sizeof(MARKS) / sizeof(MARKS[0]); i++) {
+    if (cp == MARKS[i]) return true;
+  }
+  return false;
+}
+
+/** Well-formed UTF-8 of characters the fonts draw. */
 static bool clean_text(const char *s, size_t n) {
   for (size_t i = 0; i < n;) {
     unsigned char c = (unsigned char)s[i];
-    if (c < 0x20 || c == 0x7F) return false;
     if (c < 0x80) {
+      if (!drawable(c)) return false;
       i++;
       continue;
     }
@@ -34,7 +49,7 @@ static bool clean_text(const char *s, size_t n) {
     }
     // no overlong forms, surrogates, C1 controls or code points past U+10FFFF
     if ((len == 3 && cp < 0x800) || (len == 4 && (cp < 0x10000 || cp > 0x10FFFF)) ||
-        (cp >= 0xD800 && cp <= 0xDFFF) || (cp >= 0x80 && cp < 0xA0)) {
+        (cp >= 0xD800 && cp <= 0xDFFF) || !drawable(cp)) {
       return false;
     }
     i += len;
