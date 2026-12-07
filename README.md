@@ -52,8 +52,8 @@ the last shot and today's shots, and next to it the bean you're grinding, with i
 photo and the recipe's dose, yield, grind and time. Tap a recipe to switch to it. The
 right half can show [the shots or the clock](#widgets) instead.
 **Shot done** judges the shot against the recipe's target time and, when it ran fast or
-slow, suggests a grind setting, saved back to the recipe with one tap. It stays for a
-minute.
+slow, suggests a grind setting, saved back to the recipe with one tap. It stays for 30
+seconds.
 
 <p align="center">
   <img src="docs/display/brewing.png" width="440" alt="Brewing: 21 s counting up, with the recipe's target zone on the bar" />&nbsp;
