@@ -127,8 +127,9 @@ page under **Settings**, or swipe sideways across the right half to step through
 (Bean, Shots, Clock and round again; also over the web page's address while there are no
 beans yet). Until one is chosen, it's Bean. The recent shots are kept in flash
 with the time they ended, so the bars, the average and how long ago survive a restart and
-a power cut; a shot from before a restart shows *earlier* instead of how long ago until
-the clock is set. Brewing and Shot done
+a power cut. A shot whose time isn't known shows *earlier* instead of how long ago: one
+from before a restart while the clock isn't set yet, or one pulled before the clock was
+ever set and followed by a restart before it was. Brewing and Shot done
 show the recipe whichever widget is chosen.
 
 The clock comes from the network (NTP, `pool.ntp.org`), in the time zone set on the web
@@ -161,7 +162,7 @@ itself: the Mara X V2 sends inverted, the V1 doesn't.
 | Status | Condition |
 |---|---|
 | **WARMING UP** | after switching on cold, until the heat exchanger has settled (below) |
-| **HEATING** | during the warm-up, until the coffee temperature has overshot |
+| **HEATING** | during the warm-up, until the coffee temperature has overshot; and for the first few readings after switching on, below the brew range, until they decide on a warm-up |
 | **SETTLING** | once warm: outside the brew range, above or below it, or still rising by 2 °C or more over the last minute (or less than a minute of data yet). After a shot, a flush or a boiler refill the heat exchanger overshoots, falls back and may dip below the range before it finds back; that's settling, not heating (`COOLING` on the web page) |
 | **READY** | in the brew range (93–94 °C by default) and no longer rising |
 | **FLUSH FIRST** | what would be READY, but steam is below the steam minimum; off by default |

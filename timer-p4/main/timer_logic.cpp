@@ -148,9 +148,8 @@ static bool shot_to_stamp(void) {
 }
 
 static void save(void) {
-  nvs_handle_t nvs;
-  if (nvs_open("timer", NVS_READWRITE, &nvs) != ESP_OK) return;
-  // shots pulled before the clock was known get their time once it is
+  // shots pulled before the clock was known get their time once it is, in memory even if
+  // flash can't be opened, so this isn't tried again every frame
   int64_t wall = wall_clock(), now = now_ms();
   StoredShot stored[RECENT_SHOTS];
   memset(stored, 0, sizeof(stored)); // no stray padding bytes in flash
@@ -159,6 +158,8 @@ static void save(void) {
     if (shot.unix_s == 0 && wall && shot.end_ms >= 0) shot.unix_s = wall - (now - shot.end_ms) / 1000;
     stored[i] = {shot.unix_s, shot.seconds};
   }
+  nvs_handle_t nvs;
+  if (nvs_open("timer", NVS_READWRITE, &nvs) != ESP_OK) return;
   if (recent_count > 0) nvs_set_blob(nvs, "recent", stored, sizeof(StoredShot) * recent_count);
   nvs_set_u32(nvs, "shots", shot_count);
   nvs_set_u32(nvs, "last_shot", last_shot_seconds);
