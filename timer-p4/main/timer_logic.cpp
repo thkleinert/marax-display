@@ -76,12 +76,20 @@ static int hx_trend_count, hx_trend_next;
 static uint8_t hx_history[HISTORY_SAMPLES], steam_history[HISTORY_SAMPLES]; // 0: no data at the time
 static int history_count, history_next;
 
+// The recent shots are kept in flash with the time they ended, so the bars, the average and
+// how long ago survive a restart. end_ms is this run's clock, -1 for a shot from before the
+// restart; unix_s the wall clock, 0 while it wasn't known yet.
 struct Shot {
   int64_t end_ms;
+  int64_t unix_s;
   uint32_t seconds;
 };
 static Shot recent[RECENT_SHOTS];
 static int recent_count, recent_next;
+struct StoredShot { // as in flash, oldest first
+  int64_t unix_s;
+  uint32_t seconds;
+};
 
 // A running warm-up survives a restart of the display (an update, a crash), not a power cut.
 struct RtcWarmup {
@@ -111,9 +119,37 @@ static void clear_rtc(void) {
   memset(&rtc, 0, sizeof(rtc));
 }
 
+static int32_t local_date(void);
+
+/** The wall clock once it's set (from NTP), else 0. */
+static int64_t wall_clock(void) {
+  return local_date() ? (int64_t)time(NULL) : 0;
+}
+
+/** Seconds since the shot ended, -1 if unknown: from before a restart, with no wall clock then or now. */
+static int64_t shot_age(const Shot &shot, int64_t now) {
+  if (shot.end_ms >= 0) return (now - shot.end_ms) / 1000;
+  int64_t wall = wall_clock();
+  if (shot.unix_s > 0 && wall >= shot.unix_s) return wall - shot.unix_s;
+  return -1;
+}
+
+static const Shot &recent_shot(int i) { // 0: the oldest kept
+  return recent[(recent_next + RECENT_SHOTS - recent_count + i) % RECENT_SHOTS];
+}
+
 static void save(void) {
   nvs_handle_t nvs;
   if (nvs_open("timer", NVS_READWRITE, &nvs) != ESP_OK) return;
+  // shots pulled before the clock was known get their time once it is
+  int64_t wall = wall_clock(), now = now_ms();
+  StoredShot stored[RECENT_SHOTS];
+  for (int i = 0; i < recent_count; i++) {
+    Shot &shot = recent[(recent_next + RECENT_SHOTS - recent_count + i) % RECENT_SHOTS];
+    if (shot.unix_s == 0 && wall && shot.end_ms >= 0) shot.unix_s = wall - (now - shot.end_ms) / 1000;
+    stored[i] = {shot.unix_s, shot.seconds};
+  }
+  if (recent_count > 0) nvs_set_blob(nvs, "recent", stored, sizeof(StoredShot) * recent_count);
   nvs_set_u32(nvs, "shots", shot_count);
   nvs_set_u32(nvs, "last_shot", last_shot_seconds);
   nvs_set_u32(nvs, "warmup_s", warmup_seconds);
@@ -139,6 +175,13 @@ static void load(void) {
     if (nvs_get_i32(nvs, "steam_min", &i) == ESP_OK) steam_min = i;
     nvs_get_i32(nvs, "today", &today);
     nvs_get_u32(nvs, "shots_today", &shots_today);
+    StoredShot stored[RECENT_SHOTS];
+    size_t size = sizeof(stored);
+    if (nvs_get_blob(nvs, "recent", stored, &size) == ESP_OK && size % sizeof(StoredShot) == 0) {
+      recent_count = (int)(size / sizeof(StoredShot));
+      for (int i = 0; i < recent_count; i++) recent[i] = {-1, stored[i].unix_s, stored[i].seconds};
+      recent_next = recent_count % RECENT_SHOTS;
+    }
     nvs_close(nvs);
   }
   if (warmup_seconds < WARMUP_SECONDS_MIN || warmup_seconds > WARMUP_SECONDS_MAX) warmup_seconds = WARMUP_SECONDS;
@@ -257,7 +300,7 @@ static void update_pump(int64_t now) {
   roll_day();
   shots_today++;
   shots_since_start++;
-  recent[recent_next] = {pump_last_active_ms, seconds};
+  recent[recent_next] = {pump_last_active_ms, 0, seconds}; // save() puts the wall clock on it
   recent_next = (recent_next + 1) % RECENT_SHOTS;
   if (recent_count < RECENT_SHOTS) recent_count++;
   save();
@@ -388,13 +431,12 @@ timer_screen_t timer_update(ui_model_t *m, uint32_t inactive_ms) {
   m->warmup_sample_interval = warmup_sample_interval;
   int n = recent_count < UI_RECENT_SHOTS ? recent_count : UI_RECENT_SHOTS;
   for (int i = 0; i < n; i++) {
-    uint32_t s = recent[(recent_next + RECENT_SHOTS - n + i) % RECENT_SHOTS].seconds;
+    uint32_t s = recent_shot(recent_count - n + i).seconds;
     m->recent_shots[i] = (uint8_t)(s > 255 ? 255 : s);
   }
   m->recent_count = (uint8_t)n;
   m->shots_since_start = shots_since_start;
-  m->last_shot_ago =
-      recent_count ? (int32_t)((now - recent[(recent_next + RECENT_SHOTS - 1) % RECENT_SHOTS].end_ms) / 1000) : -1;
+  m->last_shot_ago = recent_count ? (int32_t)shot_age(recent_shot(recent_count - 1), now) : -1;
   m->shot_number = shot_count;
 
   bool brewing = pump_running && now - pump_start_ms >= BREW_SCREEN_DELAY;
@@ -460,10 +502,12 @@ void timer_history_json(char *json, size_t size) {
     ADD("]");
   }
   ADD(",\"shots\":[");
-  for (int i = 0; i < recent_count; i++) {
-    const Shot &shot = recent[(recent_next + RECENT_SHOTS - recent_count + i) % RECENT_SHOTS];
-    ADD("%s{\"age\":%lu,\"seconds\":%lu}", i ? "," : "", (unsigned long)((now - shot.end_ms) / 1000),
-        (unsigned long)shot.seconds);
+  bool first = true;
+  for (int i = 0; i < recent_count; i++) { // a shot whose time isn't known isn't on the chart
+    int64_t age = shot_age(recent_shot(i), now);
+    if (age < 0) continue;
+    ADD("%s{\"age\":%lu,\"seconds\":%lu}", first ? "" : ",", (unsigned long)age, (unsigned long)recent_shot(i).seconds);
+    first = false;
   }
   ADD("]}");
 #undef ADD

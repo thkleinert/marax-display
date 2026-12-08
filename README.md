@@ -125,8 +125,10 @@ bars against the target zone, the last shot and how long ago it was, their avera
 the machine's count. **Clock** shows the time and the date, large. Choose one on the web
 page under **Settings**, or swipe sideways across the right half to step through them
 (Bean, Shots, Clock and round again; also over the web page's address while there are no
-beans yet). Until one is chosen, it's Bean. The recent shots are kept in memory
-only, so after a restart the bars and the average start again. Brewing and Shot done
+beans yet). Until one is chosen, it's Bean. The recent shots are kept in flash
+with the time they ended, so the bars, the average and how long ago survive a restart and
+a power cut; a shot from before a restart shows *earlier* instead of how long ago until
+the clock is set. Brewing and Shot done
 show the recipe whichever widget is chosen.
 
 The clock comes from the network (NTP, `pool.ntp.org`), in the time zone set on the web
@@ -190,7 +192,7 @@ The vibratory pump makes the reed switch flutter at 50 Hz while it runs, and the
 wire next to it couples a spike into it with every line; the firmware tells the two
 apart (`timer-p4/main/machine_link.cpp`).
 
-The shot count, the last shot, the learned warm-up time, the brew range, the steam
+The shot count, the last shot, the recent shots, the learned warm-up time, the brew range, the steam
 minimum, the picked bean, the brightness, the widget and the time zone are kept in flash
 and survive power cuts and updates.
 
