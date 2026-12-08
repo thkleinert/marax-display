@@ -27,7 +27,6 @@ static const int64_t MACHINE_OFF_TIMEOUT = 20000;                 // ms without 
 static const int64_t BREW_SCREEN_DELAY = 500;                     // ms the pump runs before the brew screen shows
 static const uint32_t MIN_SHOT_SECONDS = 20;                      // shorter pump runs are flushes
 static const int64_t SHOT_HOLD_TIME = 30000;                      // ms the shot screen stays, time to take its suggestion
-static const int64_t SETTLE_TIME = 5LL * 60 * 1000;               // ms after a pump run that count as settling at most
 static const int DEFAULT_BREW_TEMP_MIN = 93;
 static const int DEFAULT_BREW_TEMP_MAX = 94;
 static const int64_t TREND_SAMPLE_INTERVAL = 5000; // ms between hx samples for the trend
@@ -56,7 +55,7 @@ static int64_t screensaver_timeout = SCREENSAVER_TIMEOUT;
 static bool shot_held; // the shot screen shows the shot just pulled
 static int64_t shot_end_ms;
 static uint32_t shot_ms; // the held shot's time
-static int64_t settle_from = -1; // end of the last pump run: SETTLING, not HEATING, until READY or SETTLE_TIME
+static int64_t pump_end_ms = -1; // end of the last pump run after the warm-up, for the trend
 
 static uint32_t shot_count, last_shot_seconds, warmup_seconds = WARMUP_SECONDS;
 static int brew_min = DEFAULT_BREW_TEMP_MIN, brew_max = DEFAULT_BREW_TEMP_MAX;
@@ -249,7 +248,7 @@ static void update_pump(int64_t now) {
     screensaver_timeout = SCREENSAVER_SHORT_TIMEOUT; // a refill or a flush: back to the screensaver sooner
   }
   last_activity_ms = pump_last_active_ms;
-  if (!warming_up) settle_from = now; // shot or flush, the heat exchanger overshoots and settles
+  if (!warming_up) pump_end_ms = now; // shot or flush, the heat exchanger overshoots and settles
   if (seconds < MIN_SHOT_SECONDS) return;
 
   last_shot_seconds = seconds;
@@ -293,21 +292,18 @@ static void record_history(int64_t now) {
 
 static ui_status_t status(void) {
   if (!data_valid) return UI_STATUS_NO_DATA;
+  // HEATING is the warm-up's alone: once warm, off the range is settling, both ways
   if (warming_up) return tracker.peaked ? UI_STATUS_COOLING : UI_STATUS_HEATING;
   // rising while the trend is still unknown, so a fresh start doesn't claim READY too early
   bool rising = hx_trend_count < TREND_SAMPLES || machine.hxTemp - hx_trend[hx_trend_next] >= TREND_THRESHOLD;
-  int64_t since_pump = settle_from >= 0 ? now_ms() - settle_from : -1;
-  bool after_pump = since_pump >= 0 && since_pump < SETTLE_TIME;
   // the trend compares with a minute ago, from before the pump stopped: no READY on it yet,
-  // or a flush passing through the range on its way up would end the settling early
-  if (after_pump && since_pump < TREND_SAMPLE_INTERVAL * TREND_SAMPLES + PUMP_STOP_DELAY) rising = true;
-  switch (brew_status::decide(machine.hxTemp, rising, brew_min, brew_max, machine.steamTemp, steam_min, after_pump)) {
-  case brew_status::HEATING: return UI_STATUS_HEATING;
+  // or a flush passing through the range on its way up would claim READY early
+  if (pump_end_ms >= 0 && now_ms() - pump_end_ms < TREND_SAMPLE_INTERVAL * TREND_SAMPLES + PUMP_STOP_DELAY) rising = true;
+  switch (brew_status::decide(machine.hxTemp, rising, brew_min, brew_max, machine.steamTemp, steam_min)) {
   case brew_status::SETTLING: return UI_STATUS_COOLING;
-  case brew_status::FLUSH_FIRST: settle_from = -1; return UI_STATUS_FLUSH_FIRST; // found back
+  case brew_status::FLUSH_FIRST: return UI_STATUS_FLUSH_FIRST;
   case brew_status::READY: break;
   }
-  settle_from = -1;
   return UI_STATUS_READY;
 }
 

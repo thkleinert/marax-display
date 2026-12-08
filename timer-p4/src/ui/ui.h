@@ -19,8 +19,8 @@ extern "C" {
 
 typedef enum {
   UI_STATUS_NO_DATA, // no valid machine data
-  UI_STATUS_HEATING, // coffee temperature below the brew range
-  UI_STATUS_COOLING, // above it, settling after a shot or steaming
+  UI_STATUS_HEATING, // warming up, before the overshoot
+  UI_STATUS_COOLING, // settling: outside the brew range or still rising once warm, or warming up after the overshoot
   UI_STATUS_READY,   // in the brew range and no longer rising
   UI_STATUS_FLUSH_FIRST, // what would be READY, but steam is below the steam minimum (set and not 0)
 } ui_status_t;

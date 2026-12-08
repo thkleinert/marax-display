@@ -159,8 +159,8 @@ itself: the Mara X V2 sends inverted, the V1 doesn't.
 | Status | Condition |
 |---|---|
 | **WARMING UP** | after switching on cold, until the heat exchanger has settled (below) |
-| **HEATING** | below the brew range, or still rising by 2 °C or more over the last minute (or less than a minute of data yet) |
-| **SETTLING** | above the brew range; or, for up to 5 minutes after any pump run (shot, flush or boiler refill), anything short of READY, since the heat exchanger overshoots and falls back (`COOLING` on the web page) |
+| **HEATING** | during the warm-up, until the coffee temperature has overshot |
+| **SETTLING** | once warm: outside the brew range, above or below it, or still rising by 2 °C or more over the last minute (or less than a minute of data yet, or within a minute of a pump run). After a shot, a flush or a boiler refill the heat exchanger overshoots, falls back and may dip below the range before it finds back; that's settling, not heating (`COOLING` on the web page) |
 | **READY** | in the brew range (93–94 °C by default) and no longer rising |
 | **FLUSH FIRST** | what would be READY, but steam is below the steam minimum; off by default |
 | **NO DATA** | no valid line from the machine |
