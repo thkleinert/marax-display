@@ -111,7 +111,7 @@ typedef struct {
   uint8_t recent_shots[UI_RECENT_SHOTS]; // s, oldest first, the shot just pulled last
   uint8_t recent_count;
   uint32_t shots_since_start; // shots since the display started
-  int32_t last_shot_ago;      // s since the last of those ended, -1 without one
+  int32_t last_shot_ago;      // s since the last of those ended, -1 without one or when its time isn't known
 
   ui_widget_id_t widget; // what Ready shows on the right
 } ui_model_t;

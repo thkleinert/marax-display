@@ -92,7 +92,7 @@ here.
 </p>
 
 Out of the brew range, after a shot or steaming, the screen shows only the temperature
-on its way back (**Settling** or **Heating**). After 15 minutes without the pump or a
+on its way back (**Settling**, above or below the range). After 15 minutes without the pump or a
 tap, the screensaver dims the display; after 10 minutes without data from the machine,
 it goes dark, and it comes back on its own when the machine does. The BOOT button on the
 side steps the brightness through 100, 60 and 30 %.

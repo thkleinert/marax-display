@@ -138,12 +138,22 @@ static const Shot &recent_shot(int i) { // 0: the oldest kept
   return recent[(recent_next + RECENT_SHOTS - recent_count + i) % RECENT_SHOTS];
 }
 
+/** A shot from this run that doesn't have its wall-clock time yet, though the clock is set now. */
+static bool shot_to_stamp(void) {
+  if (!wall_clock()) return false;
+  for (int i = 0; i < recent_count; i++) {
+    if (recent_shot(i).unix_s == 0 && recent_shot(i).end_ms >= 0) return true;
+  }
+  return false;
+}
+
 static void save(void) {
   nvs_handle_t nvs;
   if (nvs_open("timer", NVS_READWRITE, &nvs) != ESP_OK) return;
   // shots pulled before the clock was known get their time once it is
   int64_t wall = wall_clock(), now = now_ms();
   StoredShot stored[RECENT_SHOTS];
+  memset(stored, 0, sizeof(stored)); // no stray padding bytes in flash
   for (int i = 0; i < recent_count; i++) {
     Shot &shot = recent[(recent_next + RECENT_SHOTS - recent_count + i) % RECENT_SHOTS];
     if (shot.unix_s == 0 && wall && shot.end_ms >= 0) shot.unix_s = wall - (now - shot.end_ms) / 1000;
@@ -335,6 +345,8 @@ static ui_status_t status(void) {
   if (!data_valid) return UI_STATUS_NO_DATA;
   // HEATING is the warm-up's alone: once warm, off the range is settling, both ways
   if (warming_up) return tracker.peaked ? UI_STATUS_COOLING : UI_STATUS_HEATING;
+  // the first readings, before they decide on a warm-up: below the range is still heating
+  if (!warmup_decided && machine.hxTemp < brew_min) return UI_STATUS_HEATING;
   // rising while the trend is still unknown, so a fresh start doesn't claim READY too early
   bool rising = hx_trend_count < TREND_SAMPLES || machine.hxTemp - hx_trend[hx_trend_next] >= TREND_THRESHOLD;
   switch (brew_status::decide(machine.hxTemp, rising, brew_min, brew_max, machine.steamTemp, steam_min)) {
@@ -405,6 +417,7 @@ timer_screen_t timer_update(ui_model_t *m, uint32_t inactive_ms) {
   record_history(now);
   update_warmup(now);
   roll_day();
+  if (shot_to_stamp()) save(); // the clock just came: the shots before it get their time
 
   // a tap counts as activity like a pump run
   if (now - inactive_ms > last_activity_ms) {
