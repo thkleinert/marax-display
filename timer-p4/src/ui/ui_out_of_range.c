@@ -39,7 +39,7 @@ void ui_out_of_range_create(void) {
 }
 
 void ui_show_out_of_range(const ui_model_t *m) {
-  // settling: above the range, or below it while finding back after a shot or a flush
+  // settling, above the range or below it: once warm, the screen shows nothing else (HEATING is the warm-up's)
   bool settling = m->status == UI_STATUS_COOLING, above = m->hx_temp > m->brew_max;
   uint32_t color = settling ? UI_COLOR_COOL : UI_COLOR_HEAT;
   ui_topbar_set(&o.bar, color, above ? UI_ICON_ARROW_DOWN : UI_ICON_ARROW_UP, settling ? "SETTLING" : "HEATING");

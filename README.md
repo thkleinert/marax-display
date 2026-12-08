@@ -92,7 +92,7 @@ here.
 </p>
 
 Out of the brew range, after a shot or steaming, the screen shows only the temperature
-on its way back (**Settling** or **Heating**). After 15 minutes without the pump or a
+on its way back (**Settling**, above or below the range). After 15 minutes without the pump or a
 tap, the screensaver dims the display; after 10 minutes without data from the machine,
 it goes dark, and it comes back on its own when the machine does. The BOOT button on the
 side steps the brightness through 100, 60 and 30 %.
@@ -125,8 +125,11 @@ bars against the target zone, the last shot and how long ago it was, their avera
 the machine's count. **Clock** shows the time and the date, large. Choose one on the web
 page under **Settings**, or swipe sideways across the right half to step through them
 (Bean, Shots, Clock and round again; also over the web page's address while there are no
-beans yet). Until one is chosen, it's Bean. The recent shots are kept in memory
-only, so after a restart the bars and the average start again. Brewing and Shot done
+beans yet). Until one is chosen, it's Bean. The recent shots are kept in flash
+with the time they ended, so the bars, the average and how long ago survive a restart and
+a power cut. A shot whose time isn't known shows *earlier* instead of how long ago: one
+from before a restart while the clock isn't set yet, or one pulled before the clock was
+ever set and followed by a restart before it was. Brewing and Shot done
 show the recipe whichever widget is chosen.
 
 The clock comes from the network (NTP, `pool.ntp.org`), in the time zone set on the web
@@ -159,8 +162,8 @@ itself: the Mara X V2 sends inverted, the V1 doesn't.
 | Status | Condition |
 |---|---|
 | **WARMING UP** | after switching on cold, until the heat exchanger has settled (below) |
-| **HEATING** | below the brew range, or still rising by 2 °C or more over the last minute (or less than a minute of data yet) |
-| **SETTLING** | above the brew range; or, for up to 5 minutes after any pump run (shot, flush or boiler refill), anything short of READY, since the heat exchanger overshoots and falls back (`COOLING` on the web page) |
+| **HEATING** | during the warm-up, until the coffee temperature has overshot; and for the first few readings after switching on, below the brew range, until they decide on a warm-up |
+| **SETTLING** | once warm: outside the brew range, above or below it, or still rising by 2 °C or more over the last minute (or less than a minute of data yet). After a shot, a flush or a boiler refill the heat exchanger overshoots, falls back and may dip below the range before it finds back; that's settling, not heating (`COOLING` on the web page) |
 | **READY** | in the brew range (93–94 °C by default) and no longer rising |
 | **FLUSH FIRST** | what would be READY, but steam is below the steam minimum; off by default |
 | **NO DATA** | no valid line from the machine |
@@ -190,7 +193,7 @@ The vibratory pump makes the reed switch flutter at 50 Hz while it runs, and the
 wire next to it couples a spike into it with every line; the firmware tells the two
 apart (`timer-p4/main/machine_link.cpp`).
 
-The shot count, the last shot, the learned warm-up time, the brew range, the steam
+The shot count, the last shot, the recent shots, the learned warm-up time, the brew range, the steam
 minimum, the picked bean, the brightness, the widget and the time zone are kept in flash
 and survive power cuts and updates.
 
