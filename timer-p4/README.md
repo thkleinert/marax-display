@@ -79,7 +79,7 @@ and the pin map from a [schematic-traced reference](https://github.com/alexex199
       brewing, shot done, bean picker, recipe editor, screensaver
 - [x] Board bring-up: display, touch, WiFi through the C6 and updates over WiFi run on the
       board; the machine's serial line and the reed switch are read on the real machine
-- [ ] A real shot timed and counted on the display (the flush and warm-up are, so far)
+- [x] A real shot timed and counted on the display
 - [x] Machine and warm-up logic of the ESP8266/OLED version (`main/timer_logic.cpp`): status, warm-up
       with its curve, shot detection and counter, screensaver, display off, and the
       timer's web page at `http://marax-display.local/` with the same API
@@ -99,7 +99,8 @@ and the pin map from a [schematic-traced reference](https://github.com/alexex199
 - [x] Widgets on Ready's right half: the bean, the shots or the clock, set on the web page
       or swiped (rendered in the simulator; not yet run on the board)
 - [x] An optional steam minimum, set on the web page: FLUSH FIRST instead of READY until
-      steam reaches it (rendered in the simulator and tested on a PC; not yet run on the board)
+      steam reaches it, and after the flush PREPARING until coffee and steam are both ready
+      (run on the machine)
 
 ## Layout
 

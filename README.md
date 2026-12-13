@@ -92,7 +92,10 @@ here.
 </p>
 
 Out of the brew range, after a shot or steaming, the screen shows only the temperature
-on its way back (**Settling**: orange above the range, blue below it). After 15 minutes without the pump or a
+on its way back (**Settling**: orange above the range, blue below it). After the flush
+that [FLUSH FIRST](#how-it-works) asks for, the same screen shows **Preparing** until
+coffee and steam are both ready, with the steam on the line below the coffee temperature.
+After 15 minutes without the pump or a
 tap, the screensaver dims the display (never during the warm-up, and only 15 minutes after
 it ends, so READY shows first); after 10 minutes without data from the machine,
 it goes dark, and it comes back on its own when the machine does. The BOOT button on the
@@ -481,7 +484,7 @@ Reading, no password needed:
 
 | Endpoint | Returns |
 |---|---|
-| `GET /api/status` | status, temperatures, heater, mode, pump and brew time, last shot, shot counts, warm-up progress, brew range and steam minimum (`steamTempMin`, `0` = off) |
+| `GET /api/status` | status (`READY`, `FLUSH FIRST`, `PREPARING`, `HEATING`, `COOLING` for settling, or `NO DATA`), temperatures, heater, mode, pump and brew time, last shot, shot counts, warm-up progress, brew range and steam minimum (`steamTempMin`, `0` = off) |
 | `GET /api/history` | coffee and steam temperature every 10 s for the last hour (oldest first, `0` = no data) and the recent shots |
 | `GET /api/settings` | the widget shown and the one set (`auto` until one is), the widgets, the time zone and its default, the local time (`null` until known) |
 | `GET /api/beans` | the bags and their recipes, the picked one, the source (`local` or `open-beans`), and for `local` the limits |
