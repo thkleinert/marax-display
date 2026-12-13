@@ -161,6 +161,9 @@ void ui_show_warmup(const ui_model_t *model);
 /** Coffee temperature out of the brew range: nothing but the temperature and where it heads. */
 void ui_show_out_of_range(const ui_model_t *model);
 
+/** After the flush FLUSH FIRST asked for: coffee and steam, each against its target. */
+void ui_show_preparing(const ui_model_t *model);
+
 /** Pump running: shot time against the recipe's target zone. */
 void ui_show_brewing(const ui_model_t *model);
 

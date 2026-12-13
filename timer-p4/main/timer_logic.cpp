@@ -494,6 +494,7 @@ timer_screen_t timer_update(ui_model_t *m, uint32_t inactive_ms) {
   }
   if (off) return TIMER_OFF;
   if (warming_up && data_valid) return TIMER_WARMUP;
+  if (current_status == UI_STATUS_PREPARING) return TIMER_PREPARING;
   if (screensaver) return TIMER_SCREENSAVER;
   if (data_valid && (machine.hxTemp < brew_min || machine.hxTemp > brew_max)) return TIMER_OUT_OF_RANGE;
   return TIMER_READY;

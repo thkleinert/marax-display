@@ -11,6 +11,7 @@ extern "C" {
 void ui_ready_create(void);
 void ui_warmup_create(void);
 void ui_out_of_range_create(void);
+void ui_preparing_create(void);
 void ui_brewing_create(void);
 void ui_shot_done_create(void);
 void ui_picker_create(void);
