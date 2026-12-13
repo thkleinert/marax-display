@@ -584,7 +584,7 @@ static void update(lv_timer_t *timer) {
   switch (screen) {
   case TIMER_WARMUP: ui_show_warmup(&model); break;
   case TIMER_OUT_OF_RANGE: ui_show_out_of_range(&model); break;
-  case TIMER_PREPARING: ui_show_preparing(&model); break;
+  case TIMER_PREPARING: ui_show_out_of_range(&model); break; // the same screen, with steam
   case TIMER_BREWING: ui_show_brewing(&model); break;
   case TIMER_SHOT_DONE: ui_show_shot_done(&model); break;
   case TIMER_SCREENSAVER: ui_show_screensaver(&model); break;

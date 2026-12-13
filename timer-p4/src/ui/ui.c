@@ -48,7 +48,6 @@ void ui_init(void) {
   ui_ready_create();
   ui_warmup_create();
   ui_out_of_range_create();
-  ui_preparing_create();
   ui_brewing_create();
   ui_shot_done_create();
   ui_picker_create();

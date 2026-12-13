@@ -76,7 +76,7 @@ and the pin map from a [schematic-traced reference](https://github.com/alexex199
 ## Status
 
 - [x] All screens in LVGL 9, rendered on a PC: Ready, warm-up, out of the brew range,
-      preparing, brewing, shot done, bean picker, recipe editor, screensaver
+      brewing, shot done, bean picker, recipe editor, screensaver
 - [x] Board bring-up: display, touch, WiFi through the C6 and updates over WiFi run on the
       board; the machine's serial line and the reed switch are read on the real machine
 - [ ] A real shot timed and counted on the display (the flush and warm-up are, so far)
@@ -128,8 +128,7 @@ src/ui/            the screens, plain C on LVGL 9, shared by the firmware and si
   ui_widget_shots.c  today's shots, the recent ones, the last and the average
   ui_widget_clock.c  time and date
   ui_warmup.c      warm-up countdown and temperature curve
-  ui_out_of_range.c  settling or heating towards the brew range
-  ui_preparing.c   after the pre-shot flush: coffee and steam against their targets
+  ui_out_of_range.c  settling or heating towards the brew range; preparing, with steam
   ui_brewing.c     shot time against the recipe's target zone
   ui_shot_done.c   verdict, last shots, grind suggestion
   ui_picker.c      "Which bean are you grinding?"
