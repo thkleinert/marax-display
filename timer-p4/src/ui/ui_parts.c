@@ -53,13 +53,17 @@ void ui_topbar_set(ui_topbar_t *bar, uint32_t color, const char *icon, const cha
   lv_label_set_text(bar->text, text);
 }
 
+uint32_t ui_settling_color(const ui_model_t *m) {
+  return m->hx_temp > m->brew_max ? UI_COLOR_HOT : UI_COLOR_COOL;
+}
+
 void ui_topbar_set_status(ui_topbar_t *bar, const ui_model_t *m) {
   switch (m->status) {
   case UI_STATUS_READY: ui_topbar_set(bar, UI_COLOR_READY, UI_ICON_FLAME, "READY"); break;
   case UI_STATUS_FLUSH_FIRST: ui_topbar_set(bar, UI_COLOR_HEAT, UI_ICON_FLAME, "FLUSH FIRST"); break;
   case UI_STATUS_HEATING: ui_topbar_set(bar, UI_COLOR_HEAT, UI_ICON_FLAME, "HEATING"); break;
   case UI_STATUS_COOLING: // up and down after a shot or a flush, not one way: waves, not an arrow
-    ui_topbar_set(bar, UI_COLOR_COOL, UI_ICON_WAVES, "SETTLING");
+    ui_topbar_set(bar, ui_settling_color(m), UI_ICON_WAVES, "SETTLING");
     return;
   case UI_STATUS_NO_DATA: ui_topbar_set(bar, UI_COLOR_MUTED, UI_ICON_FLAME, "NO DATA"); break;
   }

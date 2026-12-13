@@ -24,6 +24,7 @@ extern "C" {
 #define UI_COLOR_READY 0x4ADE80
 #define UI_COLOR_HEAT 0xFBBF24
 #define UI_COLOR_COOL 0x60A5FA
+#define UI_COLOR_HOT 0xFB923C // above the brew range: orange, apart from HEAT's amber (heating, waiting)
 #define UI_COLOR_CREMA 0xE0A458
 
 #define UI_OPA_TINT 36 // pill and chip backgrounds, ~14 % of the state colour

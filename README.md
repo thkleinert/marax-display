@@ -87,12 +87,12 @@ the camera's live picture: hold the bag's label up to the screen and take a phot
 here.
 
 <p align="center">
-  <img src="docs/display/settling.png" width="440" alt="Settling: coffee 98 °C above the brew range" />&nbsp;
+  <img src="docs/display/settling.png" width="440" alt="Settling: coffee 98 °C in orange, above the brew range" />&nbsp;
   <img src="docs/display/screensaver.png" width="440" alt="Screensaver: a glowing coffee bean, the clock, the last shot and today's count" />
 </p>
 
 Out of the brew range, after a shot or steaming, the screen shows only the temperature
-on its way back (**Settling**, above or below the range). After 15 minutes without the pump or a
+on its way back (**Settling**: orange above the range, blue below it). After 15 minutes without the pump or a
 tap, the screensaver dims the display (never during the warm-up, and only 15 minutes after
 it ends, so READY shows first); after 10 minutes without data from the machine,
 it goes dark, and it comes back on its own when the machine does. The BOOT button on the
