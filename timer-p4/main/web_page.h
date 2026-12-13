@@ -172,7 +172,7 @@ footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 2
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const colors = { READY: 'var(--ready)', 'FLUSH FIRST': 'var(--heating)', HEATING: 'var(--heating)', COOLING: 'var(--cooling)' };
+const colors = { READY: 'var(--ready)', 'FLUSH FIRST': 'var(--heating)', PREPARING: 'var(--heating)', HEATING: 'var(--heating)', COOLING: 'var(--cooling)' };
 const deg = v => v + '<small>°C</small>';
 const clock = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 let last = null;

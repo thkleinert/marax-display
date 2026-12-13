@@ -23,6 +23,7 @@ typedef enum {
   UI_STATUS_COOLING, // settling: outside the brew range or still rising once warm, or warming up after the overshoot
   UI_STATUS_READY,   // in the brew range and no longer rising
   UI_STATUS_FLUSH_FIRST, // what would be READY, but steam is below the steam minimum (set and not 0)
+  UI_STATUS_PREPARING,   // flushed at FLUSH FIRST: until coffee and steam are both ready
 } ui_status_t;
 
 /** What a recipe value may be set to, the steps of the recipe template's slider. */

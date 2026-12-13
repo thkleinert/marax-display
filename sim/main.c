@@ -471,6 +471,18 @@ int main(int argc, char **argv) {
   ui_show_ready(&m);
   render();
   failed |= write_png(out, "ready-settling");
+  // the flush FLUSH FIRST asked for: preparing, on Ready while the coffee is in the range,
+  // and out of it when it dips
+  m.status = UI_STATUS_PREPARING;
+  m.steam_temp = 116;
+  m.heating = true;
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "ready-preparing");
+  m.hx_temp = 92;
+  ui_show_out_of_range(&m);
+  render();
+  failed |= write_png(out, "preparing");
 
   // brewing with the recipe's zone, and without a bean past the default zone
   m = ready_model();
