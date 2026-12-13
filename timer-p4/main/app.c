@@ -512,7 +512,7 @@ static void check_button(timer_screen_t screen) {
   uint32_t presses = board_button_presses();
   if (presses == seen) return;
   seen = presses;
-  if (screen == TIMER_READY || screen == TIMER_WARMUP || screen == TIMER_OUT_OF_RANGE ||
+  if (screen == TIMER_READY || screen == TIMER_WARMUP || screen == TIMER_OUT_OF_RANGE || screen == TIMER_PREPARING ||
       screen == TIMER_BREWING || screen == TIMER_SHOT_DONE) {
     brightness = (brightness + 1) % BRIGHTNESS_LEVELS;
     store_brightness();
@@ -584,6 +584,7 @@ static void update(lv_timer_t *timer) {
   switch (screen) {
   case TIMER_WARMUP: ui_show_warmup(&model); break;
   case TIMER_OUT_OF_RANGE: ui_show_out_of_range(&model); break;
+  case TIMER_PREPARING: ui_show_out_of_range(&model); break; // the same screen, with steam
   case TIMER_BREWING: ui_show_brewing(&model); break;
   case TIMER_SHOT_DONE: ui_show_shot_done(&model); break;
   case TIMER_SCREENSAVER: ui_show_screensaver(&model); break;

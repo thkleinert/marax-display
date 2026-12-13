@@ -167,21 +167,27 @@ itself: the Mara X V2 sends inverted, the V1 doesn't.
 | **SETTLING** | once warm: outside the brew range, above or below it, or, on its way to READY, still rising by 2 °C or more over the last minute (or less than a minute of data yet). Once READY, a slow climb within the range keeps it READY; only leaving the range ends it. After a shot, a flush or a boiler refill the heat exchanger overshoots, falls back and may dip below the range before it finds back; that's settling, not heating (`COOLING` on the web page) |
 | **READY** | in the brew range (93–94 °C by default) and no longer rising when it got there |
 | **FLUSH FIRST** | what would be READY, but steam is below the steam minimum and the pump hasn't run in the last 3 minutes; off by default |
+| **PREPARING** | after the flush FLUSH FIRST asked for, until coffee and steam are both ready (at most 3 minutes) |
 | **NO DATA** | no valid line from the machine |
 
 A short flush before the first shot heats the steam boiler, which makes the first and
 second shots more alike. To be reminded of it, set a **steam minimum** on the web page
 (100–150 °C; empty or 0 turns it off). While steam is below it, Ready shows **FLUSH
 FIRST** instead of READY, with the steam temperature in amber; once steam has reached
-it, READY, with steam in green. Off, Ready looks as before. A flush (the pump running
-for a second or more) shows at once: the machine starts heating the steam boiler right
-away, so the status goes to SETTLING until steam has reached its minimum and the coffee
-temperature is back in the brew range, usually within a minute. If steam still hasn't
-reached it 3 minutes after the flush, FLUSH FIRST comes back. A boiler refill also runs
-the pump, and the display can't tell it from a flush.
+it, READY, with steam in green. Off, Ready looks as before. A flush at FLUSH
+FIRST (the pump running for a second or more) shows at once: the machine starts heating
+the steam boiler right away, so the display switches to **PREPARING**: the coffee
+temperature large on its scale, as while settling, and the steam on the line below it,
+each amber on its way and green once there.
+When steam has reached its minimum and the coffee temperature is back in the brew range
+and steady, usually within a minute, it's READY. If that takes longer than 3 minutes, FLUSH FIRST or
+SETTLING says what's still missing. A boiler refill also runs the pump, and the display
+can't tell it from a flush. After a shot, steam below its minimum shows as SETTLING for
+those 3 minutes, not FLUSH FIRST.
 
 <p align="center">
-  <img src="docs/display/ready-flush.png" width="440" alt="Flush first: coffee 93 °C in the brew range, steam 112 °C in amber, below the 120 °C steam minimum" />
+  <img src="docs/display/ready-flush.png" width="440" alt="Flush first: coffee 93 °C in the brew range, steam 112 °C in amber, below the 120 °C steam minimum" />&nbsp;
+  <img src="docs/display/preparing-steam.png" width="440" alt="Preparing after the flush: coffee 93 °C in green in the brew range, below it steam 118 °C, heating to 120 °C, in amber" />
 </p>
 
 After switching on, the heat exchanger overshoots before it settles. The warm-up ends
@@ -547,7 +553,7 @@ pictures in this README are its output, put into a drawing of the display by
 ```bash
 python3 tools/bezel.py sim/out docs/display ready-photo shot-slow brewing warmup \
   picker-photos editor-changed settling screensaver scan-preview scan-result \
-  ready-local ready-no-beans ready-shots ready-clock ready-flush
+  ready-local ready-no-beans ready-shots ready-clock ready-flush preparing-steam
 ```
 
 The logic without hardware is tested with plain g++, from the repository root:

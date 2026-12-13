@@ -128,7 +128,7 @@ src/ui/            the screens, plain C on LVGL 9, shared by the firmware and si
   ui_widget_shots.c  today's shots, the recent ones, the last and the average
   ui_widget_clock.c  time and date
   ui_warmup.c      warm-up countdown and temperature curve
-  ui_out_of_range.c  settling or heating towards the brew range
+  ui_out_of_range.c  settling or heating towards the brew range; preparing, with steam
   ui_brewing.c     shot time against the recipe's target zone
   ui_shot_done.c   verdict, last shots, grind suggestion
   ui_picker.c      "Which bean are you grinding?"

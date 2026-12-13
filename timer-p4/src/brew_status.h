@@ -9,6 +9,7 @@ enum Status {
   SETTLING,    // outside the brew range, or still rising
   FLUSH_FIRST, // coffee ready, but the steam boiler is below the steam minimum
   READY,
+  PREPARING,   // flushed at FLUSH_FIRST: until coffee and steam are both ready
 };
 
 // hx, steam: °C as the machine reports them; rising: the coffee temperature still climbs
@@ -23,10 +24,15 @@ enum Status {
 // flushed: the pump ran a moment ago (a flush, a shot, or a refill the display can't tell
 // apart). The machine heats the steam boiler at once, so below the steam minimum that's
 // SETTLING on its way up, not FLUSH_FIRST.
-inline Status decide(int hx, bool rising, bool was_ready, bool flushed, int brew_min, int brew_max, int steam,
-                     int steam_min) {
-  if (hx < brew_min || hx > brew_max || (rising && !was_ready)) return SETTLING;
-  if (steam_min > 0 && steam < steam_min) return flushed ? SETTLING : FLUSH_FIRST;
+// preparing: the flush FLUSH_FIRST asked for: PREPARING until coffee and steam are both
+// ready, whichever of them is still on its way.
+inline Status decide(int hx, bool rising, bool was_ready, bool flushed, bool preparing, int brew_min, int brew_max,
+                     int steam, int steam_min) {
+  bool coffee_ready = hx >= brew_min && hx <= brew_max && !(rising && !was_ready);
+  bool steam_ready = steam_min <= 0 || steam >= steam_min;
+  if (preparing) return coffee_ready && steam_ready ? READY : PREPARING;
+  if (!coffee_ready) return SETTLING;
+  if (!steam_ready) return flushed ? SETTLING : FLUSH_FIRST;
   return READY;
 }
 

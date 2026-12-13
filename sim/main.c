@@ -471,6 +471,24 @@ int main(int argc, char **argv) {
   ui_show_ready(&m);
   render();
   failed |= write_png(out, "ready-settling");
+  // the flush FLUSH FIRST asked for: preparing until coffee and steam are both ready
+  m.status = UI_STATUS_PREPARING;
+  m.hx_temp = 92;
+  m.steam_temp = 116;
+  m.heating = true;
+  ui_show_out_of_range(&m);
+  render();
+  failed |= write_png(out, "preparing");
+  m.hx_temp = 93; // the coffee is there, steam still on its way
+  m.steam_temp = 118;
+  ui_show_out_of_range(&m);
+  render();
+  failed |= write_png(out, "preparing-steam");
+  m.hx_temp = 92; // steam there, the coffee still below the range
+  m.steam_temp = 121;
+  ui_show_out_of_range(&m);
+  render();
+  failed |= write_png(out, "preparing-coffee");
 
   // brewing with the recipe's zone, and without a bean past the default zone
   m = ready_model();

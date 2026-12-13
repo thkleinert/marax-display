@@ -52,6 +52,8 @@ static int64_t last_valid_ms = -1;
 static bool pump_running;
 static int64_t pump_start_ms, pump_last_active_ms;
 static int64_t flush_end_ms = -1; // end of the last pump run of FLUSH_MIN_MS or more
+static bool pump_from_flush_first; // the running pump started at FLUSH FIRST (or PREPARING)
+static bool preparing;             // that run was a flush: PREPARING until READY
 static ui_status_t current_status = UI_STATUS_NO_DATA;
 static int64_t last_activity_ms; // end of the last pump run, a wake-up tap, the end of the warm-up, or the start
 static bool pump_started_in_screensaver, screensaver_active;
@@ -290,6 +292,7 @@ static void update_pump(int64_t now) {
       pump_running = true;
       pump_start_ms = now;
       pump_started_in_screensaver = screensaver_active;
+      pump_from_flush_first = current_status == UI_STATUS_FLUSH_FIRST || current_status == UI_STATUS_PREPARING;
       shot_held = false;
     }
     return;
@@ -306,6 +309,7 @@ static void update_pump(int64_t now) {
   }
   last_activity_ms = pump_last_active_ms;
   if (ms >= FLUSH_MIN_MS) flush_end_ms = pump_last_active_ms;
+  if (ms >= FLUSH_MIN_MS && pump_from_flush_first) preparing = seconds < MIN_SHOT_SECONDS; // a shot isn't a flush
   if (seconds < MIN_SHOT_SECONDS) return;
 
   last_shot_seconds = seconds;
@@ -348,6 +352,7 @@ static void record_history(int64_t now) {
 }
 
 static ui_status_t status(int64_t now) {
+  if (!data_valid || warming_up) preparing = false;
   if (!data_valid) return UI_STATUS_NO_DATA;
   // HEATING is the warm-up's alone: once warm, off the range is settling, both ways
   if (warming_up) return tracker.peaked ? UI_STATUS_COOLING : UI_STATUS_HEATING;
@@ -356,14 +361,19 @@ static ui_status_t status(int64_t now) {
   // rising while the trend is still unknown, so a fresh start doesn't claim READY too early
   bool rising = hx_trend_count < TREND_SAMPLES || machine.hxTemp - hx_trend[hx_trend_next] >= TREND_THRESHOLD;
   bool was_ready = current_status == UI_STATUS_READY || current_status == UI_STATUS_FLUSH_FIRST;
-  bool flushed = (pump_running && now - pump_start_ms >= FLUSH_MIN_MS) ||
-                 (flush_end_ms >= 0 && now - flush_end_ms < FLUSH_WINDOW);
-  switch (brew_status::decide(machine.hxTemp, rising, was_ready, flushed, brew_min, brew_max, machine.steamTemp,
-                              steam_min)) {
+  bool flushing = pump_running && now - pump_start_ms >= FLUSH_MIN_MS;
+  bool flushed = flushing || (flush_end_ms >= 0 && now - flush_end_ms < FLUSH_WINDOW);
+  // PREPARING lasts as long as a flush counts; past that, FLUSH FIRST or SETTLING say what's missing
+  if (preparing && !pump_running && !flushed) preparing = false;
+  bool preparing_now = preparing || (flushing && pump_from_flush_first);
+  switch (brew_status::decide(machine.hxTemp, rising, was_ready, flushed, preparing_now, brew_min, brew_max,
+                              machine.steamTemp, steam_min)) {
   case brew_status::SETTLING: return UI_STATUS_COOLING;
   case brew_status::FLUSH_FIRST: return UI_STATUS_FLUSH_FIRST;
+  case brew_status::PREPARING: return UI_STATUS_PREPARING;
   case brew_status::READY: break;
   }
+  if (!pump_running) preparing = false; // got there
   return UI_STATUS_READY;
 }
 
@@ -484,6 +494,7 @@ timer_screen_t timer_update(ui_model_t *m, uint32_t inactive_ms) {
   }
   if (off) return TIMER_OFF;
   if (warming_up && data_valid) return TIMER_WARMUP;
+  if (current_status == UI_STATUS_PREPARING) return TIMER_PREPARING;
   if (screensaver) return TIMER_SCREENSAVER;
   if (data_valid && (machine.hxTemp < brew_min || machine.hxTemp > brew_max)) return TIMER_OUT_OF_RANGE;
   return TIMER_READY;
@@ -498,6 +509,7 @@ void timer_status_json(char *json, size_t size) {
   ui_status_t s = current_status;
   const char *text = s == UI_STATUS_READY         ? "READY"
                      : s == UI_STATUS_FLUSH_FIRST ? "FLUSH FIRST"
+                     : s == UI_STATUS_PREPARING   ? "PREPARING"
                      : s == UI_STATUS_HEATING     ? "HEATING"
                      : s == UI_STATUS_COOLING     ? "COOLING"
                                                   : "NO DATA";
