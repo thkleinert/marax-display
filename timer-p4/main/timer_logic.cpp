@@ -49,7 +49,7 @@ static int64_t last_valid_ms = -1;
 
 static bool pump_running;
 static int64_t pump_start_ms, pump_last_active_ms;
-static int64_t last_activity_ms; // end of the last pump run, a wake-up tap, or the start
+static int64_t last_activity_ms; // end of the last pump run, a wake-up tap, the end of the warm-up, or the start
 static bool pump_started_in_screensaver, screensaver_active;
 static int64_t screensaver_timeout = SCREENSAVER_TIMEOUT;
 static bool shot_held; // the shot screen shows the shot just pulled
@@ -398,6 +398,8 @@ static void update_warmup(int64_t now) {
   if (tracker.update(machine.hxTemp, brew_min, brew_max + 1, (unsigned long)now)) {
     warming_up = false;
     save_rtc();
+    last_activity_ms = now; // show READY for a while instead of going straight to the screensaver
+    screensaver_timeout = SCREENSAVER_TIMEOUT;
     uint32_t seconds = (uint32_t)((now - warmup_start_ms) / 1000);
     ESP_LOGI(TAG, "warm-up took %lu s", (unsigned long)seconds);
     if (warmup_from_cold && tracker.peaked && seconds >= WARMUP_SECONDS_MIN && seconds <= WARMUP_SECONDS_MAX) {
