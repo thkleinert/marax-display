@@ -21,6 +21,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "bean_source.h" // bean_source_can_scan
+#include "display.h"     // DISPLAY_ROTATION
 #include "ota.h"        // ota_password_ok
 #include "ui.h"
 
@@ -432,16 +433,24 @@ static esp_err_t capture(uint8_t **frame, char *info, size_t info_size) {
   return err;
 }
 
+// The camera is fixed to the panel, so when the screens are turned the other way round
+// (DISPLAY_ROTATION 90 instead of 270, for a display mounted the other way up), its
+// pictures have to turn by another 180 degrees to stay upright.
+#define CAM_TURNED (DISPLAY_ROTATION == 90)
+
 /**
  * The sensor sits turned and mirrored against the screen: turns the frame upright for
- * someone facing the display. The result is portrait, CAM_HEIGHT wide and CAM_WIDTH high
- * (a transverse: mirrored along the anti-diagonal).
+ * someone facing the display. The result is portrait, CAM_HEIGHT wide and CAM_WIDTH high:
+ * a transverse (mirrored along the anti-diagonal) for DISPLAY_ROTATION 270, a transpose
+ * (along the diagonal, the same turned by 180 degrees) for 90.
  */
 static void upright(const uint16_t *in, uint16_t *out) {
   for (int r = 0; r < CAM_WIDTH; r++) {
-    const uint16_t *column = in + (CAM_WIDTH - 1 - r);
+    const uint16_t *column = in + (CAM_TURNED ? r : CAM_WIDTH - 1 - r);
     uint16_t *row = out + (size_t)r * CAM_HEIGHT;
-    for (int c = 0; c < CAM_HEIGHT; c++) row[c] = column[(size_t)(CAM_HEIGHT - 1 - c) * CAM_WIDTH];
+    for (int c = 0; c < CAM_HEIGHT; c++) {
+      row[c] = column[(size_t)(CAM_TURNED ? c : CAM_HEIGHT - 1 - c) * CAM_WIDTH];
+    }
   }
 }
 
@@ -452,21 +461,30 @@ static void upright(const uint16_t *in, uint16_t *out) {
  * the live preview shows it, so moving the bag feels like holding it up to a mirror.
  */
 static stats_t shrink(const uint16_t *in, uint16_t *out, bool mirror) {
+  // like upright(): walking the result forwards walks the frame backwards, or forwards
+  // when turned; each pixel is read with its neighbour one step further along
+  const int step = CAM_TURNED ? 1 : -1;
   static uint16_t columns[PREVIEW_H]; // the frame's column for each row of the result
-  if (!columns[0]) {
-    for (int y = 0; y < PREVIEW_H; y++) columns[y] = CAM_WIDTH - 1 - y * CAM_WIDTH / PREVIEW_H;
+  static bool have_columns;
+  if (!have_columns) {
+    for (int y = 0; y < PREVIEW_H; y++) {
+      int u = y * CAM_WIDTH / PREVIEW_H;
+      columns[y] = CAM_TURNED ? u : CAM_WIDTH - 1 - u;
+    }
+    have_columns = true;
   }
   uint64_t sr = 0, sg = 0, sb = 0, sy = 0;
   uint32_t clipped = 0;
   for (int x = 0; x < PREVIEW_W; x++) {
-    // the result's column x is the frame's row CAM_HEIGHT - 1 - c, read with the one above
+    // the result's column x is the frame's row CAM_HEIGHT - 1 - c (c when turned), read
+    // with the next one along
     int c = x * CAM_HEIGHT / PREVIEW_W;
-    const uint16_t *row0 = in + (size_t)(CAM_HEIGHT - 1 - c) * CAM_WIDTH;
-    const uint16_t *row1 = row0 - CAM_WIDTH;
+    const uint16_t *row0 = in + (size_t)(CAM_TURNED ? c : CAM_HEIGHT - 1 - c) * CAM_WIDTH;
+    const uint16_t *row1 = row0 + step * CAM_WIDTH;
     uint16_t *col = out + (mirror ? PREVIEW_W - 1 - x : x);
     for (int y = 0; y < PREVIEW_H; y++) {
       int u = columns[y];
-      uint16_t a = row0[u], b = row0[u - 1], d = row1[u], e = row1[u - 1];
+      uint16_t a = row0[u], b = row0[u + step], d = row1[u], e = row1[u + step];
       uint32_t r = (a >> 11) + (b >> 11) + (d >> 11) + (e >> 11);                                 // 4 x 5 bits
       uint32_t g = ((a >> 5) & 0x3F) + ((b >> 5) & 0x3F) + ((d >> 5) & 0x3F) + ((e >> 5) & 0x3F); // 4 x 6 bits
       uint32_t bl = (a & 0x1F) + (b & 0x1F) + (d & 0x1F) + (e & 0x1F);
