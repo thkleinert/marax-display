@@ -26,6 +26,8 @@ static const int64_t MACHINE_TIMEOUT = 5000;                      // ms without 
 static const int64_t MACHINE_OFF_TIMEOUT = 20000;                 // ms without data until the machine counts as off
 static const int64_t BREW_SCREEN_DELAY = 500;                     // ms the pump runs before the brew screen shows
 static const uint32_t MIN_SHOT_SECONDS = 20;                      // shorter pump runs are flushes
+static const int64_t FLUSH_MIN_MS = 1000;                         // a pump run this long heats the steam boiler
+static const int64_t FLUSH_WINDOW = 3LL * 60 * 1000;              // ms after it that steam below its minimum is on its way up
 static const int64_t SHOT_HOLD_TIME = 30000;                      // ms the shot screen stays, time to take its suggestion
 static const int DEFAULT_BREW_TEMP_MIN = 93;
 static const int DEFAULT_BREW_TEMP_MAX = 94;
@@ -49,6 +51,8 @@ static int64_t last_valid_ms = -1;
 
 static bool pump_running;
 static int64_t pump_start_ms, pump_last_active_ms;
+static int64_t flush_end_ms = -1; // end of the last pump run of FLUSH_MIN_MS or more
+static ui_status_t current_status = UI_STATUS_NO_DATA;
 static int64_t last_activity_ms; // end of the last pump run, a wake-up tap, the end of the warm-up, or the start
 static bool pump_started_in_screensaver, screensaver_active;
 static int64_t screensaver_timeout = SCREENSAVER_TIMEOUT;
@@ -301,6 +305,7 @@ static void update_pump(int64_t now) {
     screensaver_timeout = SCREENSAVER_SHORT_TIMEOUT; // a refill or a flush: back to the screensaver sooner
   }
   last_activity_ms = pump_last_active_ms;
+  if (ms >= FLUSH_MIN_MS) flush_end_ms = pump_last_active_ms;
   if (seconds < MIN_SHOT_SECONDS) return;
 
   last_shot_seconds = seconds;
@@ -342,7 +347,7 @@ static void record_history(int64_t now) {
   if (history_count < HISTORY_SAMPLES) history_count++;
 }
 
-static ui_status_t status(void) {
+static ui_status_t status(int64_t now) {
   if (!data_valid) return UI_STATUS_NO_DATA;
   // HEATING is the warm-up's alone: once warm, off the range is settling, both ways
   if (warming_up) return tracker.peaked ? UI_STATUS_COOLING : UI_STATUS_HEATING;
@@ -350,7 +355,11 @@ static ui_status_t status(void) {
   if (!warmup_decided && machine.hxTemp < brew_min) return UI_STATUS_HEATING;
   // rising while the trend is still unknown, so a fresh start doesn't claim READY too early
   bool rising = hx_trend_count < TREND_SAMPLES || machine.hxTemp - hx_trend[hx_trend_next] >= TREND_THRESHOLD;
-  switch (brew_status::decide(machine.hxTemp, rising, brew_min, brew_max, machine.steamTemp, steam_min)) {
+  bool was_ready = current_status == UI_STATUS_READY || current_status == UI_STATUS_FLUSH_FIRST;
+  bool flushed = (pump_running && now - pump_start_ms >= FLUSH_MIN_MS) ||
+                 (flush_end_ms >= 0 && now - flush_end_ms < FLUSH_WINDOW);
+  switch (brew_status::decide(machine.hxTemp, rising, was_ready, flushed, brew_min, brew_max, machine.steamTemp,
+                              steam_min)) {
   case brew_status::SETTLING: return UI_STATUS_COOLING;
   case brew_status::FLUSH_FIRST: return UI_STATUS_FLUSH_FIRST;
   case brew_status::READY: break;
@@ -428,7 +437,8 @@ timer_screen_t timer_update(ui_model_t *m, uint32_t inactive_ms) {
     screensaver_timeout = SCREENSAVER_TIMEOUT;
   }
 
-  m->status = status();
+  current_status = status(now); // once a round: it goes by the last one
+  m->status = current_status;
   if (data_valid) {
     m->hx_temp = machine.hxTemp;
     m->steam_temp = machine.steamTemp;
@@ -485,7 +495,7 @@ void timer_dismiss_shot(void) {
 
 void timer_status_json(char *json, size_t size) {
   int64_t now = now_ms();
-  ui_status_t s = status();
+  ui_status_t s = current_status;
   const char *text = s == UI_STATUS_READY         ? "READY"
                      : s == UI_STATUS_FLUSH_FIRST ? "FLUSH FIRST"
                      : s == UI_STATUS_HEATING     ? "HEATING"

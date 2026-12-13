@@ -164,16 +164,21 @@ itself: the Mara X V2 sends inverted, the V1 doesn't.
 |---|---|
 | **WARMING UP** | after switching on cold, until the heat exchanger has settled (below) |
 | **HEATING** | during the warm-up, until the coffee temperature has overshot; and for the first few readings after switching on, below the brew range, until they decide on a warm-up |
-| **SETTLING** | once warm: outside the brew range, above or below it, or still rising by 2 °C or more over the last minute (or less than a minute of data yet). After a shot, a flush or a boiler refill the heat exchanger overshoots, falls back and may dip below the range before it finds back; that's settling, not heating (`COOLING` on the web page) |
-| **READY** | in the brew range (93–94 °C by default) and no longer rising |
-| **FLUSH FIRST** | what would be READY, but steam is below the steam minimum; off by default |
+| **SETTLING** | once warm: outside the brew range, above or below it, or, on its way to READY, still rising by 2 °C or more over the last minute (or less than a minute of data yet). Once READY, a slow climb within the range keeps it READY; only leaving the range ends it. After a shot, a flush or a boiler refill the heat exchanger overshoots, falls back and may dip below the range before it finds back; that's settling, not heating (`COOLING` on the web page) |
+| **READY** | in the brew range (93–94 °C by default) and no longer rising when it got there |
+| **FLUSH FIRST** | what would be READY, but steam is below the steam minimum and the pump hasn't run in the last 3 minutes; off by default |
 | **NO DATA** | no valid line from the machine |
 
 A short flush before the first shot heats the steam boiler, which makes the first and
 second shots more alike. To be reminded of it, set a **steam minimum** on the web page
 (100–150 °C; empty or 0 turns it off). While steam is below it, Ready shows **FLUSH
 FIRST** instead of READY, with the steam temperature in amber; once steam has reached
-it, READY, with steam in green. Off, Ready looks as before.
+it, READY, with steam in green. Off, Ready looks as before. A flush (the pump running
+for a second or more) shows at once: the machine starts heating the steam boiler right
+away, so the status goes to SETTLING until steam has reached its minimum and the coffee
+temperature is back in the brew range, usually within a minute. If steam still hasn't
+reached it 3 minutes after the flush, FLUSH FIRST comes back. A boiler refill also runs
+the pump, and the display can't tell it from a flush.
 
 <p align="center">
   <img src="docs/display/ready-flush.png" width="440" alt="Flush first: coffee 93 °C in the brew range, steam 112 °C in amber, below the 120 °C steam minimum" />
