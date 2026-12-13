@@ -51,7 +51,7 @@ void ui_show_out_of_range(const ui_model_t *m) {
 
   lv_label_set_text_fmt(o.temp, "%d", m->hx_temp);
   lv_obj_set_style_text_color(o.temp, lv_color_hex(color), 0);
-  lv_label_set_text(o.hint, settling ? "Stabilising for the next shot" : "Heating up to the brew range");
+  lv_label_set_text(o.hint, settling ? "Steadying for the next shot" : "Heating up to the brew range");
   ui_scale_update(&o.scale, m, color);
   ui_load(o.screen);
 }
