@@ -49,6 +49,7 @@ extern "C" {
 #define UI_ICON_ALERT "\xEE\x81\xB7"         // U+E077, also in font_icons_32
 #define UI_ICON_X "\xEE\x86\xB2"             // U+E1B2
 #define UI_ICON_CAMERA_OFF "\xEE\x81\xA5"    // U+E065, font_icons_32 only
+#define UI_ICON_WAVES "\xEE\x8A\x83"         // U+E283
 
 /** A plain container: no border, scrolling, padding or taps of its own unless set. */
 lv_obj_t *ui_box(lv_obj_t *parent);
