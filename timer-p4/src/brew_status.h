@@ -16,9 +16,17 @@ enum Status {
 // hot: anything off the range is the heat exchanger finding back after a shot, a flush or
 // a refill, overshooting above the range and dipping below it, so that's SETTLING, both
 // ways. HEATING belongs to the warm-up alone, which the caller decides.
-inline Status decide(int hx, bool rising, int brew_min, int brew_max, int steam, int steam_min) {
-  if (hx < brew_min || hx > brew_max || rising) return SETTLING;
-  if (steam_min > 0 && steam < steam_min) return FLUSH_FIRST;
+//
+// was_ready: the last decision wasn't SETTLING. Rising only keeps the coffee from getting
+// ready; once it is, a slow climb within the range (92, 93, 94 within a minute) doesn't
+// send it back to SETTLING, only leaving the range does.
+// flushed: the pump ran a moment ago (a flush, a shot, or a refill the display can't tell
+// apart). The machine heats the steam boiler at once, so below the steam minimum that's
+// SETTLING on its way up, not FLUSH_FIRST.
+inline Status decide(int hx, bool rising, bool was_ready, bool flushed, int brew_min, int brew_max, int steam,
+                     int steam_min) {
+  if (hx < brew_min || hx > brew_max || (rising && !was_ready)) return SETTLING;
+  if (steam_min > 0 && steam < steam_min) return flushed ? SETTLING : FLUSH_FIRST;
   return READY;
 }
 
