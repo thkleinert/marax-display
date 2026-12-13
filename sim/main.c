@@ -462,6 +462,15 @@ int main(int argc, char **argv) {
   ui_show_out_of_range(&m);
   render();
   failed |= write_png(out, "settling-below");
+  // in the range, just after a flush: settling on Ready, steam still below its minimum
+  m = ready_model();
+  m.status = UI_STATUS_COOLING;
+  m.hx_temp = 93;
+  m.steam_temp = 114;
+  m.steam_min = 120;
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "ready-settling");
 
   // brewing with the recipe's zone, and without a bean past the default zone
   m = ready_model();

@@ -43,7 +43,7 @@ void ui_show_out_of_range(const ui_model_t *m) {
   // the first readings'). After a shot the coffee temperature first rises, then falls and may
   // dip below the range before it finds back, so neither arrow would be right for long.
   bool settling = m->status == UI_STATUS_COOLING;
-  uint32_t color = settling ? UI_COLOR_COOL : UI_COLOR_HEAT;
+  uint32_t color = settling ? ui_settling_color(m) : UI_COLOR_HEAT;
   ui_topbar_set(&o.bar, color, settling ? UI_ICON_WAVES : UI_ICON_ARROW_UP, settling ? "SETTLING" : "HEATING");
   char info[16] = "";
   if (m->hour >= 0) snprintf(info, sizeof(info), "%02d:%02d", m->hour, m->minute);
