@@ -21,6 +21,8 @@ static struct {
   ui_topbar_t bar;
   ui_scale_t scale;
   lv_obj_t *temp;
+  lv_obj_t *top, *tiles;                  // the coffee card while ready
+  lv_obj_t *waiting, *big, *hint_icon, *hint; // ...and while something holds the shot back, see waiting()
   lv_obj_t *steam, *last_shot, *today, *zone;
   lv_obj_t *slot, *corner; // the widget's, see ui_widget.h
   const ui_widget_t *widget; // the one built in them, NULL before the first
@@ -59,9 +61,11 @@ static void coffee_pressed(lv_event_t *e) {
 
 static void coffee_gesture(lv_event_t *e) {
   if (!lv_obj_is_hidden(r.slot)) return;
-  lv_area_t corner;
-  lv_obj_get_coords(r.corner, &corner);
-  if (r.press_x >= corner.x1) swipe_widget();
+  // where the widget's corner is, also while it's hidden over the large temperature
+  lv_obj_t *card = lv_event_get_current_target(e);
+  lv_area_t area;
+  lv_obj_get_content_coords(card, &area);
+  if (r.press_x >= area.x2 + 1 - SLOT_WIDTH) swipe_widget();
 }
 
 static void create_coffee_card(lv_obj_t *parent) {
@@ -76,7 +80,7 @@ static void create_coffee_card(lv_obj_t *parent) {
   lv_obj_add_event_cb(card, coffee_pressed, LV_EVENT_PRESSED, NULL);
   lv_obj_add_event_cb(card, coffee_gesture, LV_EVENT_GESTURE, NULL);
 
-  lv_obj_t *top = ui_box(card);
+  lv_obj_t *top = r.top = ui_box(card);
   ui_flex(top, LV_FLEX_FLOW_COLUMN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 10);
   ui_caption(top, "COFFEE");
   lv_obj_t *row = ui_box(top);
@@ -86,9 +90,30 @@ static void create_coffee_card(lv_obj_t *parent) {
   lv_obj_t *unit = ui_label(row, &font_sg_medium_40, UI_COLOR_MUTED, "\xC2\xB0" "C");
   lv_obj_set_style_margin_top(unit, 6, 0);
 
+  // settling, preparing, no water: the temperature large in the middle and what it's doing
+  r.waiting = ui_box(card);
+  lv_obj_set_width(r.waiting, LV_PCT(100));
+  lv_obj_set_flex_grow(r.waiting, 1);
+  ui_flex(r.waiting, LV_FLEX_FLOW_COLUMN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, 14);
+  lv_obj_t *big_row = ui_box(r.waiting);
+  ui_flex(big_row, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, 8);
+  r.big = ui_label(big_row, &font_sg_digits_156, UI_COLOR_TEXT, "");
+  lv_obj_set_style_text_letter_space(r.big, -4, 0);
+  lv_obj_t *big_unit = ui_label(big_row, &font_sg_medium_40, UI_COLOR_MUTED, "\xC2\xB0" "C");
+  lv_obj_set_style_margin_top(big_unit, 6, 0);
+  lv_obj_t *line = ui_box(r.waiting);
+  lv_obj_set_width(line, LV_PCT(100));
+  ui_flex(line, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, 8);
+  r.hint_icon = ui_label(line, &font_icons_20, UI_COLOR_READY, UI_ICON_CHECK);
+  r.hint = ui_label(line, &font_inter_semibold_19, UI_COLOR_MUTED, "");
+  lv_label_set_long_mode(r.hint, LV_LABEL_LONG_MODE_WRAP);
+  lv_obj_set_style_text_align(r.hint, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_max_width(r.hint, LV_PCT(100), 0);
+  lv_obj_set_style_margin_bottom(r.waiting, 18, 0);
+
   ui_scale_create(&r.scale, card);
 
-  lv_obj_t *tiles = ui_box(card);
+  lv_obj_t *tiles = r.tiles = ui_box(card);
   lv_obj_set_width(tiles, LV_PCT(100));
   ui_flex(tiles, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 12);
   r.steam = ui_value_tile(tiles, "STEAM", &font_sg_semibold_30, 12);
@@ -136,7 +161,62 @@ static void update_status(const ui_model_t *m) {
   ui_topbar_set_info(&r.bar, info, true, m->wifi);
 }
 
+/**
+ * Settling, preparing, heating or no water: something holds the next shot back, so the coffee
+ * card shows only the temperature, large, and what it's doing, and the widget stays usable.
+ * After a shot the coffee temperature first rises, then falls and may dip below the range
+ * before it finds back, so settling has waves, not an arrow. Back at READY the card has its
+ * caption and tiles again, and that change says a shot can go.
+ */
+static bool waiting(const ui_model_t *m) {
+  return m->status == UI_STATUS_COOLING || m->status == UI_STATUS_PREPARING || m->status == UI_STATUS_HEATING ||
+         m->status == UI_STATUS_NO_WATER;
+}
+
+// PREPARING: amber like FLUSH FIRST, each of coffee and steam green once it's there
+static void update_waiting(const ui_model_t *m) {
+  bool settling = m->status == UI_STATUS_COOLING, preparing = m->status == UI_STATUS_PREPARING;
+  bool no_water = m->status == UI_STATUS_NO_WATER;
+  bool coffee_there = m->hx_temp >= m->brew_min && m->hx_temp <= m->brew_max;
+  bool steam_there = m->steam_temp >= m->steam_min;
+  // settling in the range because steam is still below its minimum (after a shot or a refill)
+  bool steam_missing = settling && m->steam_min > 0 && !steam_there;
+  uint32_t color = settling    ? ui_settling_color(m)
+                   : preparing ? (coffee_there ? UI_COLOR_READY : UI_COLOR_HEAT)
+                   : no_water  ? UI_COLOR_TEXT
+                               : UI_COLOR_HEAT;
+  lv_label_set_text_fmt(r.big, "%d", m->hx_temp);
+  lv_obj_set_style_text_color(r.big, lv_color_hex(color), 0);
+  ui_hide(r.hint_icon, !(preparing && steam_there));
+  if (preparing && steam_there) {
+    lv_label_set_text_fmt(r.hint, "Steam %d \xC2\xB0" "C, ready", m->steam_temp);
+  } else if (preparing || steam_missing) {
+    lv_label_set_text_fmt(r.hint, "Steam %d \xC2\xB0" "C, heating to %d \xC2\xB0" "C", m->steam_temp, m->steam_min);
+  } else if (no_water) {
+    lv_label_set_text(r.hint, "Water tank empty:\nthe machine stopped heating");
+  } else {
+    lv_label_set_text(r.hint, settling ? "Steadying for the next shot" : "Heating up to the brew range");
+  }
+  uint32_t hint_color = no_water        ? UI_COLOR_ALERT
+                        : steam_missing ? UI_COLOR_HEAT
+                        : !preparing    ? UI_COLOR_MUTED
+                        : steam_there ? UI_COLOR_READY
+                                      : UI_COLOR_HEAT;
+  lv_obj_set_style_text_color(r.hint, lv_color_hex(hint_color), 0);
+  ui_scale_update(&r.scale, m, color);
+}
+
 static void update_coffee(const ui_model_t *m) {
+  bool wait = waiting(m);
+  ui_hide(r.top, wait);
+  ui_hide(r.tiles, wait);
+  ui_hide(r.waiting, !wait);
+  // the widget's corner would sit over the large temperature on a card of the whole width
+  ui_hide(r.corner, wait || !lv_obj_is_hidden(r.slot));
+  if (wait) {
+    update_waiting(m);
+    return;
+  }
   bool valid = m->status != UI_STATUS_NO_DATA;
   if (valid) {
     lv_label_set_text_fmt(r.temp, "%d", m->hx_temp);

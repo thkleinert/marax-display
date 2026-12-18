@@ -126,13 +126,13 @@ src/ui/            the screens, plain C on LVGL 9, shared by the firmware and si
   ui_theme.h       colours, icons and small builders
   ui_format.*      number, time and date formatting (tested on a PC: test/ui_format_test.cpp)
   ui_parts.*       top bar, temperature scale and screen shared by several screens
-  ui_ready.c       Ready: temperature, steam, the last shot, and a widget's slot
+  ui_ready.c       Ready: temperature, steam, the last shot, and a widget's slot; while
+                   settling, preparing, heating or out of water, the temperature large
   ui_widget.*      the widgets Ready can show (see Widgets)
   ui_widget_bean.c   the bean and its recipes, a tap opens the picker
   ui_widget_shots.c  today's shots, the recent ones, the last and the average
   ui_widget_clock.c  time and date
   ui_warmup.c      warm-up countdown and temperature curve
-  ui_out_of_range.c  settling or heating towards the brew range; preparing, with steam
   ui_brewing.c     shot time against the recipe's target zone
   ui_shot_done.c   verdict, last shots, grind suggestion
   ui_picker.c      "Which bean are you grinding?"

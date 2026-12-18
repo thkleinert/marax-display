@@ -414,6 +414,15 @@ int main(int argc, char **argv) {
   swipe(560, 135, 700, 135);
   swipe(300, 300, 160, 300);
   printf("    (expected: shots, clock)\n");
+  // settling on the card of the whole width: no corner over the temperature, the same swipes
+  m.status = UI_STATUS_COOLING;
+  m.hx_temp = 98;
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "settling-no-beans");
+  swipe(700, 300, 560, 300);
+  swipe(300, 300, 160, 300);
+  printf("    (expected: shots)\n");
 
   // beans stored on the display: no photo, the bag's colour instead
   m = local_model();
@@ -450,20 +459,22 @@ int main(int argc, char **argv) {
   render();
   failed |= write_png(out, "warmup-first");
 
-  // out of the brew range once warm: settling, both ways
+  // out of the brew range once warm: settling on the coffee card, both ways
   m = ready_model();
+  m.bean.photo = test_photo(m.bean.bag_color);
   m.status = UI_STATUS_COOLING;
   m.hx_temp = 98;
   m.minute = 46;
-  ui_show_out_of_range(&m);
+  ui_show_ready(&m);
   render();
   failed |= write_png(out, "settling");
   m.hx_temp = 91; // below the range, finding back after a shot
-  ui_show_out_of_range(&m);
+  ui_show_ready(&m);
   render();
   failed |= write_png(out, "settling-below");
-  // in the range, just after a flush: settling on Ready, steam still below its minimum
+  // in the range, just after a flush: settling, steam still below its minimum
   m = ready_model();
+  m.bean.photo = test_photo(m.bean.bag_color);
   m.status = UI_STATUS_COOLING;
   m.hx_temp = 93;
   m.steam_temp = 114;
@@ -476,27 +487,28 @@ int main(int argc, char **argv) {
   m.hx_temp = 92;
   m.steam_temp = 116;
   m.heating = true;
-  ui_show_out_of_range(&m);
+  ui_show_ready(&m);
   render();
   failed |= write_png(out, "preparing");
   m.hx_temp = 93; // the coffee is there, steam still on its way
   m.steam_temp = 118;
-  ui_show_out_of_range(&m);
+  ui_show_ready(&m);
   render();
   failed |= write_png(out, "preparing-steam");
   m.hx_temp = 92; // steam there, the coffee still below the range
   m.steam_temp = 121;
-  ui_show_out_of_range(&m);
+  ui_show_ready(&m);
   render();
   failed |= write_png(out, "preparing-coffee");
 
   // the water tank ran dry: the machine stopped heating
   m = ready_model();
+  m.bean.photo = test_photo(m.bean.bag_color);
   m.status = UI_STATUS_NO_WATER;
   m.hx_temp = 91;
   m.steam_temp = 117;
   m.heating = false;
-  ui_show_out_of_range(&m);
+  ui_show_ready(&m);
   render();
   failed |= write_png(out, "no-water");
 

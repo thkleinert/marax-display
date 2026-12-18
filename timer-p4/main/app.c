@@ -512,9 +512,7 @@ static void check_button(timer_screen_t screen) {
   uint32_t presses = board_button_presses();
   if (presses == seen) return;
   seen = presses;
-  if (screen == TIMER_READY || screen == TIMER_WARMUP || screen == TIMER_OUT_OF_RANGE || screen == TIMER_PREPARING ||
-      screen == TIMER_NO_WATER ||
-      screen == TIMER_BREWING || screen == TIMER_SHOT_DONE) {
+  if (screen == TIMER_READY || screen == TIMER_WARMUP || screen == TIMER_BREWING || screen == TIMER_SHOT_DONE) {
     brightness = (brightness + 1) % BRIGHTNESS_LEVELS;
     store_brightness();
   }
@@ -561,6 +559,9 @@ static void update(lv_timer_t *timer) {
   changed |= widget != model.widget;
   model.widget = widget;
   changed |= model.wifi != net_connected();
+  static ui_status_t drawn_status;
+  changed |= model.status != drawn_status; // Ready's coffee card changes with it, at once
+  drawn_status = model.status;
   model.wifi = net_connected();
   int lit = BRIGHTNESS[brightness];
   set_backlight(screen == TIMER_OFF ? 0 : screen == TIMER_SCREENSAVER ? (lit * 3 + 4) / 8 : lit);
@@ -584,9 +585,6 @@ static void update(lv_timer_t *timer) {
   auto_screen = screen;
   switch (screen) {
   case TIMER_WARMUP: ui_show_warmup(&model); break;
-  case TIMER_OUT_OF_RANGE: ui_show_out_of_range(&model); break;
-  case TIMER_PREPARING: ui_show_out_of_range(&model); break; // the same screen, with steam
-  case TIMER_NO_WATER: ui_show_out_of_range(&model); break;  // the same screen, with the refill
   case TIMER_BREWING: ui_show_brewing(&model); break;
   case TIMER_SHOT_DONE: ui_show_shot_done(&model); break;
   case TIMER_SCREENSAVER: ui_show_screensaver(&model); break;
