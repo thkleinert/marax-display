@@ -414,6 +414,15 @@ int main(int argc, char **argv) {
   swipe(560, 135, 700, 135);
   swipe(300, 300, 160, 300);
   printf("    (expected: shots, clock)\n");
+  // settling on the card of the whole width: no corner over the temperature, the same swipes
+  m.status = UI_STATUS_COOLING;
+  m.hx_temp = 98;
+  ui_show_ready(&m);
+  render();
+  failed |= write_png(out, "settling-no-beans");
+  swipe(700, 300, 560, 300);
+  swipe(300, 300, 160, 300);
+  printf("    (expected: shots)\n");
 
   // beans stored on the display: no photo, the bag's colour instead
   m = local_model();
@@ -502,7 +511,6 @@ int main(int argc, char **argv) {
   ui_show_ready(&m);
   render();
   failed |= write_png(out, "no-water");
-
 
   // brewing with the recipe's zone, and without a bean past the default zone
   m = ready_model();

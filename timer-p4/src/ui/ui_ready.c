@@ -61,9 +61,11 @@ static void coffee_pressed(lv_event_t *e) {
 
 static void coffee_gesture(lv_event_t *e) {
   if (!lv_obj_is_hidden(r.slot)) return;
-  lv_area_t corner;
-  lv_obj_get_coords(r.corner, &corner);
-  if (r.press_x >= corner.x1) swipe_widget();
+  // where the widget's corner is, also while it's hidden over the large temperature
+  lv_obj_t *card = lv_event_get_current_target(e);
+  lv_area_t area;
+  lv_obj_get_content_coords(card, &area);
+  if (r.press_x >= area.x2 + 1 - SLOT_WIDTH) swipe_widget();
 }
 
 static void create_coffee_card(lv_obj_t *parent) {
@@ -177,6 +179,8 @@ static void update_waiting(const ui_model_t *m) {
   bool no_water = m->status == UI_STATUS_NO_WATER;
   bool coffee_there = m->hx_temp >= m->brew_min && m->hx_temp <= m->brew_max;
   bool steam_there = m->steam_temp >= m->steam_min;
+  // settling in the range because steam is still below its minimum (after a shot or a refill)
+  bool steam_missing = settling && m->steam_min > 0 && !steam_there;
   uint32_t color = settling    ? ui_settling_color(m)
                    : preparing ? (coffee_there ? UI_COLOR_READY : UI_COLOR_HEAT)
                    : no_water  ? UI_COLOR_TEXT
@@ -186,15 +190,16 @@ static void update_waiting(const ui_model_t *m) {
   ui_hide(r.hint_icon, !(preparing && steam_there));
   if (preparing && steam_there) {
     lv_label_set_text_fmt(r.hint, "Steam %d \xC2\xB0" "C, ready", m->steam_temp);
-  } else if (preparing) {
+  } else if (preparing || steam_missing) {
     lv_label_set_text_fmt(r.hint, "Steam %d \xC2\xB0" "C, heating to %d \xC2\xB0" "C", m->steam_temp, m->steam_min);
   } else if (no_water) {
     lv_label_set_text(r.hint, "Water tank empty:\nthe machine stopped heating");
   } else {
     lv_label_set_text(r.hint, settling ? "Steadying for the next shot" : "Heating up to the brew range");
   }
-  uint32_t hint_color = no_water      ? UI_COLOR_ALERT
-                        : !preparing  ? UI_COLOR_MUTED
+  uint32_t hint_color = no_water        ? UI_COLOR_ALERT
+                        : steam_missing ? UI_COLOR_HEAT
+                        : !preparing    ? UI_COLOR_MUTED
                         : steam_there ? UI_COLOR_READY
                                       : UI_COLOR_HEAT;
   lv_obj_set_style_text_color(r.hint, lv_color_hex(hint_color), 0);
@@ -206,8 +211,9 @@ static void update_coffee(const ui_model_t *m) {
   ui_hide(r.top, wait);
   ui_hide(r.tiles, wait);
   ui_hide(r.waiting, !wait);
+  // the widget's corner would sit over the large temperature on a card of the whole width
+  ui_hide(r.corner, wait || !lv_obj_is_hidden(r.slot));
   if (wait) {
-    lv_obj_update_layout(r.screen);
     update_waiting(m);
     return;
   }

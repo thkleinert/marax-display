@@ -559,6 +559,9 @@ static void update(lv_timer_t *timer) {
   changed |= widget != model.widget;
   model.widget = widget;
   changed |= model.wifi != net_connected();
+  static ui_status_t drawn_status;
+  changed |= model.status != drawn_status; // Ready's coffee card changes with it, at once
+  drawn_status = model.status;
   model.wifi = net_connected();
   int lit = BRIGHTNESS[brightness];
   set_backlight(screen == TIMER_OFF ? 0 : screen == TIMER_SCREENSAVER ? (lit * 3 + 4) / 8 : lit);

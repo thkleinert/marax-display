@@ -54,7 +54,7 @@ void ui_topbar_set(ui_topbar_t *bar, uint32_t color, const char *icon, const cha
 }
 
 uint32_t ui_settling_color(const ui_model_t *m) {
-  return m->hx_temp > m->brew_max ? UI_COLOR_HOT : UI_COLOR_COOL;
+  return m->hx_temp > m->brew_max ? UI_COLOR_HOT : m->hx_temp < m->brew_min ? UI_COLOR_COOL : UI_COLOR_TEXT;
 }
 
 void ui_topbar_set_status(ui_topbar_t *bar, const ui_model_t *m) {

@@ -21,7 +21,7 @@ void ui_topbar_set(ui_topbar_t *bar, uint32_t color, const char *icon, const cha
 /** The machine's state in the pill; the flame is full while the heating element is on. */
 void ui_topbar_set_status(ui_topbar_t *bar, const ui_model_t *m);
 
-/** SETTLING's colour: orange above the brew range, blue below it and within it. */
+/** SETTLING's colour: orange above the brew range, blue below it, plain within it. */
 uint32_t ui_settling_color(const ui_model_t *m);
 /** Info text on the right, wifi: show the WiFi icon. */
 void ui_topbar_set_info(ui_topbar_t *bar, const char *info, bool wifi, bool wifi_on);
