@@ -12,6 +12,12 @@ notes are on [GitHub](https://github.com/thkleinert/marax-display/releases).
   After the refill it goes back to its usual screens and the screensaver waits 15
   minutes. A warm-up without water isn't used to learn the warm-up time.
 
+### Changed
+- Settling, preparing and refill water show on Ready's coffee card instead of a screen of
+  their own: the temperature large and what it's doing, with the bean and its recipes
+  still usable on the right. Settling after a shot or a refill names the steam when that's
+  what it waits for.
+
 ## [2.0.0] - 2026-12-18
 
 The display moves to a 4.3" 800×480 ESP32-P4 touch display (Guition JC4880P443C) and
