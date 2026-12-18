@@ -490,6 +490,16 @@ int main(int argc, char **argv) {
   render();
   failed |= write_png(out, "preparing-coffee");
 
+  // the water tank ran dry: the machine stopped heating
+  m = ready_model();
+  m.status = UI_STATUS_NO_WATER;
+  m.hx_temp = 91;
+  m.steam_temp = 117;
+  m.heating = false;
+  ui_show_out_of_range(&m);
+  render();
+  failed |= write_png(out, "no-water");
+
   // brewing with the recipe's zone, and without a bean past the default zone
   m = ready_model();
   m.hx_temp = 92;

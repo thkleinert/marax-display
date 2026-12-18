@@ -62,6 +62,7 @@ void ui_topbar_set_status(ui_topbar_t *bar, const ui_model_t *m) {
   case UI_STATUS_READY: ui_topbar_set(bar, UI_COLOR_READY, UI_ICON_FLAME, "READY"); break;
   case UI_STATUS_FLUSH_FIRST: ui_topbar_set(bar, UI_COLOR_HEAT, UI_ICON_FLAME, "FLUSH FIRST"); break;
   case UI_STATUS_PREPARING: ui_topbar_set(bar, UI_COLOR_HEAT, UI_ICON_FLAME, "PREPARING"); break;
+  case UI_STATUS_NO_WATER: ui_topbar_set(bar, UI_COLOR_ALERT, UI_ICON_ALERT, "REFILL WATER"); return;
   case UI_STATUS_HEATING: ui_topbar_set(bar, UI_COLOR_HEAT, UI_ICON_FLAME, "HEATING"); break;
   case UI_STATUS_COOLING: // up and down after a shot or a flush, not one way: waves, not an arrow
     ui_topbar_set(bar, ui_settling_color(m), UI_ICON_WAVES, "SETTLING");
