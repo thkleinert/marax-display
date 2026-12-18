@@ -105,7 +105,7 @@ struct RtcWarmup {
   uint32_t magic, warming_up, from_cold, peaked, elapsed_ms, without_water, checksum;
 };
 static RTC_NOINIT_ATTR RtcWarmup rtc;
-static const uint32_t RTC_MAGIC = 0x4D525857; // "MRXW"
+static const uint32_t RTC_MAGIC = 0x4D525858; // "MRXX", one more since without_water
 
 static int64_t now_ms(void) {
   return esp_timer_get_time() / 1000;

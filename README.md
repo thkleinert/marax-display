@@ -172,7 +172,7 @@ itself: the Mara X V2 sends inverted, the V1 doesn't.
 | **READY** | in the brew range (93–94 °C by default) and no longer rising when it got there |
 | **FLUSH FIRST** | what would be READY, but steam is below the steam minimum and the pump hasn't run in the last 3 minutes; off by default |
 | **PREPARING** | after the flush FLUSH FIRST asked for, until coffee and steam are both ready (at most 3 minutes) |
-| **REFILL WATER** | the heater stays off for 20 s while steam is 5 °C or more below its target (not while the pump runs): the machine stops heating when its tank runs dry. Ends as soon as the heater comes on again or steam is back near its target; then READY shows for 15 minutes before the screensaver (`NO WATER` on the web page) |
+| **REFILL WATER** | the heater stays off for 20 s while steam is 5 °C or more below its target (not while the pump runs): the machine stops heating when its tank runs dry. Ends as soon as the heater comes on again or steam is back near its target; then the screensaver waits 15 minutes (`NO WATER` on the web page) |
 | **NO DATA** | no valid line from the machine |
 
 A short flush before the first shot heats the steam boiler, which makes the first and
