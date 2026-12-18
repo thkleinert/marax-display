@@ -93,7 +93,8 @@ here.
 
 While something holds the next shot back, the coffee card on Ready shows only the
 temperature, large, and what it's doing, and the bean and its recipes stay on the right:
-**Settling** after a shot or steaming (orange above the brew range, blue below it),
+**Settling** after a shot or steaming (orange above the brew range, blue below it,
+plain within it, and the steam on the line below while settling waits for it),
 **Preparing** after the flush that [FLUSH FIRST](#how-it-works) asks for, until coffee
 and steam are both ready, with the steam on the line below the coffee temperature, and
 **Refill water** when the machine has stopped heating because its tank ran dry. Once
@@ -183,14 +184,15 @@ second shots more alike. To be reminded of it, set a **steam minimum** on the we
 FIRST** instead of READY, with the steam temperature in amber; once steam has reached
 it, READY, with steam in green. Off, Ready looks as before. A flush at FLUSH
 FIRST (the pump running for a second or more) shows at once: the machine starts heating
-the steam boiler right away, so the display switches to **PREPARING**: the coffee
-temperature large on its scale, as while settling, and the steam on the line below it,
+the steam boiler right away, so the display switches to **PREPARING**: the coffee card
+shows the coffee temperature large on its scale, as while settling, and the steam on the
+line below it,
 each amber on its way and green once there.
 When steam has reached its minimum and the coffee temperature is back in the brew range
 and steady, usually within a minute, it's READY. If that takes longer than 3 minutes, FLUSH FIRST or
 SETTLING says what's still missing. A boiler refill also runs the pump, and the display
 can't tell it from a flush. After a shot, steam below its minimum shows as SETTLING for
-those 3 minutes, not FLUSH FIRST.
+those 3 minutes, not FLUSH FIRST, with the steam on the line below the coffee temperature.
 
 <p align="center">
   <img src="docs/display/ready-flush.png" width="440" alt="Flush first: coffee 93 °C in the brew range, steam 112 °C in amber, below the 120 °C steam minimum" />&nbsp;
