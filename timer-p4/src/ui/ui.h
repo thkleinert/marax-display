@@ -24,6 +24,7 @@ typedef enum {
   UI_STATUS_READY,   // in the brew range and no longer rising
   UI_STATUS_FLUSH_FIRST, // what would be READY, but steam is below the steam minimum (set and not 0)
   UI_STATUS_PREPARING,   // flushed at FLUSH FIRST: until coffee and steam are both ready
+  UI_STATUS_NO_WATER,    // the heater stays off while steam is well below its target: the tank looks empty
 } ui_status_t;
 
 /** What a recipe value may be set to, the steps of the recipe template's slider. */
@@ -160,7 +161,8 @@ void ui_show_warmup(const ui_model_t *model);
 
 /**
  * Coffee temperature out of the brew range: nothing but the temperature and what it's doing.
- * Also PREPARING, in the range or not: the coffee the same way, steam on the line below.
+ * Also PREPARING, in the range or not: the coffee the same way, steam on the line below; and
+ * NO WATER, with the refill on that line.
  */
 void ui_show_out_of_range(const ui_model_t *model);
 

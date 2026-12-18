@@ -1,6 +1,7 @@
 // Out of the brew range, typically after a shot or steaming: nothing but the temperature,
 // large, and what it's doing. After the flush FLUSH FIRST asked for (PREPARING) also in the
-// range, with the steam on the line below, until both are ready.
+// range, with the steam on the line below, until both are ready. And NO WATER: the machine
+// stopped heating for want of water, in red with what to do.
 
 #include <stdio.h>
 
@@ -48,12 +49,14 @@ void ui_show_out_of_range(const ui_model_t *m) {
   // dip below the range before it finds back, so neither arrow would be right for long.
   // PREPARING: amber like FLUSH FIRST, each of coffee and steam green once it's there.
   bool settling = m->status == UI_STATUS_COOLING, preparing = m->status == UI_STATUS_PREPARING;
+  bool no_water = m->status == UI_STATUS_NO_WATER;
   bool coffee_there = m->hx_temp >= m->brew_min && m->hx_temp <= m->brew_max;
   bool steam_there = m->steam_temp >= m->steam_min;
   uint32_t color = settling    ? ui_settling_color(m)
                    : preparing ? (coffee_there ? UI_COLOR_READY : UI_COLOR_HEAT)
+                   : no_water  ? UI_COLOR_TEXT
                                : UI_COLOR_HEAT;
-  if (preparing) {
+  if (preparing || no_water) {
     ui_topbar_set_status(&o.bar, m);
   } else {
     ui_topbar_set(&o.bar, color, settling ? UI_ICON_WAVES : UI_ICON_ARROW_UP, settling ? "SETTLING" : "HEATING");
@@ -69,10 +72,15 @@ void ui_show_out_of_range(const ui_model_t *m) {
     lv_label_set_text_fmt(o.hint, "Steam %d \xC2\xB0" "C, ready", m->steam_temp);
   } else if (preparing) {
     lv_label_set_text_fmt(o.hint, "Steam %d \xC2\xB0" "C, heating to %d \xC2\xB0" "C", m->steam_temp, m->steam_min);
+  } else if (no_water) {
+    lv_label_set_text(o.hint, "Water tank empty: the machine stopped heating");
   } else {
     lv_label_set_text(o.hint, settling ? "Steadying for the next shot" : "Heating up to the brew range");
   }
-  uint32_t hint_color = !preparing ? UI_COLOR_MUTED : steam_there ? UI_COLOR_READY : UI_COLOR_HEAT;
+  uint32_t hint_color = no_water     ? UI_COLOR_ALERT
+                        : !preparing ? UI_COLOR_MUTED
+                        : steam_there ? UI_COLOR_READY
+                                      : UI_COLOR_HEAT;
   lv_obj_set_style_text_color(o.hint, lv_color_hex(hint_color), 0);
   ui_scale_update(&o.scale, m, color);
   ui_load(o.screen);

@@ -101,6 +101,8 @@ and the pin map from a [schematic-traced reference](https://github.com/alexex199
 - [x] An optional steam minimum, set on the web page: FLUSH FIRST instead of READY until
       steam reaches it, and after the flush PREPARING until coffee and steam are both ready
       (run on the machine)
+- [x] REFILL WATER when the heater stays off for 20 s while steam is 5 °C or more below its target
+      (tested on a PC; how the machine reports an empty tank not yet seen on the machine)
 
 ## Layout
 
@@ -118,6 +120,7 @@ src/warmup.h       the end of the warm-up (test/warmup_test.cpp)
 src/posix_tz.*     the check of a time zone from the web page (test/posix_tz_test.cpp)
 src/day_count.h    when today's shot count starts again (test/day_count_test.cpp)
 src/brew_status.h  READY or not: brew range and steam minimum (test/brew_status_test.cpp)
+src/water.h        the empty water tank: the heater off while steam is low (test/water_test.cpp)
 src/ui/            the screens, plain C on LVGL 9, shared by the firmware and sim/
   ui.h             the model the firmware fills and the calls to show screens
   ui_theme.h       colours, icons and small builders

@@ -13,7 +13,7 @@ const char WEB_PAGE[] = R"html(<!doctype html>
 :root {
   --bg: #f6f1eb; --card: #fffaf5; --line: #eadfd3; --text: #2b1d14; --muted: #8a7768;
   --accent: #b5651d; --steam: #9c8b7e; --band: rgba(63, 154, 90, .12);
-  --ready: #3f9a5a; --heating: #d9822b; --cooling: #4a8fd1; --off: #a89a8f;
+  --ready: #3f9a5a; --heating: #d9822b; --cooling: #4a8fd1; --off: #a89a8f; --alert: #d64532;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -172,7 +172,7 @@ footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 2
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const colors = { READY: 'var(--ready)', 'FLUSH FIRST': 'var(--heating)', PREPARING: 'var(--heating)', HEATING: 'var(--heating)', COOLING: 'var(--cooling)' };
+const colors = { READY: 'var(--ready)', 'FLUSH FIRST': 'var(--heating)', PREPARING: 'var(--heating)', 'NO WATER': 'var(--alert)', HEATING: 'var(--heating)', COOLING: 'var(--cooling)' };
 const deg = v => v + '<small>°C</small>';
 const clock = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 let last = null;

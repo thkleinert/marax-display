@@ -13,6 +13,7 @@
 #include "../src/warmup.h"  // end of the warm-up, tested in test/warmup_test.cpp
 #include "../src/day_count.h" // when today's count starts again, tested in test/day_count_test.cpp
 #include "../src/brew_status.h" // ready or not, tested in test/brew_status_test.cpp
+#include "../src/water.h"       // the empty water tank, tested in test/water_test.cpp
 
 static const char *TAG = "timer";
 
@@ -70,6 +71,8 @@ static uint32_t shots_since_start; // for the shots widget while the clock is un
 static int32_t today; // yyyymmdd the count is for, 0 while the clock is unknown
 
 static bool warming_up, warmup_from_cold, warmup_decided;
+static water::Watch water_watch;
+static bool warmup_without_water; // the tank ran dry during this warm-up: don't learn its time
 static warmup::Tracker tracker;
 static int64_t warmup_start_ms;
 static uint8_t warmup_samples[UI_WARMUP_SAMPLES];
@@ -99,10 +102,10 @@ struct StoredShot { // as in flash, oldest first
 
 // A running warm-up survives a restart of the display (an update, a crash), not a power cut.
 struct RtcWarmup {
-  uint32_t magic, warming_up, from_cold, peaked, elapsed_ms, checksum;
+  uint32_t magic, warming_up, from_cold, peaked, elapsed_ms, without_water, checksum;
 };
 static RTC_NOINIT_ATTR RtcWarmup rtc;
-static const uint32_t RTC_MAGIC = 0x4D525857; // "MRXW"
+static const uint32_t RTC_MAGIC = 0x4D525858; // "MRXX", one more since without_water
 
 static int64_t now_ms(void) {
   return esp_timer_get_time() / 1000;
@@ -117,7 +120,7 @@ static uint32_t rtc_checksum(const RtcWarmup &r) {
 
 static void save_rtc(void) {
   rtc = {RTC_MAGIC, warming_up, warmup_from_cold, tracker.peaked,
-         warming_up ? (uint32_t)(now_ms() - warmup_start_ms) : 0, 0};
+         warming_up ? (uint32_t)(now_ms() - warmup_start_ms) : 0, warmup_without_water, 0};
   rtc.checksum = rtc_checksum(rtc);
 }
 
@@ -266,6 +269,7 @@ static void restore_warmup(void) {
     warmup_from_cold = rtc.from_cold;
     tracker.reset();
     tracker.peaked = rtc.peaked;
+    warmup_without_water = rtc.without_water;
     warmup_start_ms = now_ms() - rtc.elapsed_ms;
     start_warmup_samples(now_ms()); // the curve before the restart is lost, it fills from now
     ESP_LOGI(TAG, "restarted during the warm-up, resuming it");
@@ -283,6 +287,17 @@ static void read_machine(int64_t now) {
   machine_reading(machine, readings, at_us);
   if (at_us >= 0) last_valid_ms = at_us / 1000;
   data_valid = last_valid_ms >= 0 && now - last_valid_ms < MACHINE_TIMEOUT;
+  bool was_empty = water_watch.empty();
+  if (!data_valid || machine_pump_running()) {
+    water_watch.reset();
+  } else if (water_watch.update(machine.steamTemp, machine.targetSteamTemp, machine.heating, (unsigned long)now) &&
+             warming_up) {
+    warmup_without_water = true;
+  }
+  if (was_empty && !water_watch.empty() && data_valid) {
+    last_activity_ms = now; // refilled: READY for a while, not straight back to the screensaver
+    screensaver_timeout = SCREENSAVER_TIMEOUT;
+  }
 }
 
 static void update_pump(int64_t now) {
@@ -352,8 +367,10 @@ static void record_history(int64_t now) {
 }
 
 static ui_status_t status(int64_t now) {
-  if (!data_valid || warming_up) preparing = false;
+  if (!data_valid || warming_up || water_watch.empty()) preparing = false;
   if (!data_valid) return UI_STATUS_NO_DATA;
+  // the machine stopped heating for want of water: that comes before anything else
+  if (water_watch.empty()) return UI_STATUS_NO_WATER;
   // HEATING is the warm-up's alone: once warm, off the range is settling, both ways
   if (warming_up) return tracker.peaked ? UI_STATUS_COOLING : UI_STATUS_HEATING;
   // the first readings, before they decide on a warm-up: below the range is still heating
@@ -405,6 +422,7 @@ static void update_warmup(int64_t now) {
       warmup_from_cold = hx < WARMUP_COLD_TEMP;
       tracker.reset();
       warmup_start_ms = now;
+      warmup_without_water = false;
       start_warmup_samples(now);
       ESP_LOGI(TAG, "warm-up started at %d C", hx);
     }
@@ -421,7 +439,8 @@ static void update_warmup(int64_t now) {
     screensaver_timeout = SCREENSAVER_TIMEOUT;
     uint32_t seconds = (uint32_t)((now - warmup_start_ms) / 1000);
     ESP_LOGI(TAG, "warm-up took %lu s", (unsigned long)seconds);
-    if (warmup_from_cold && tracker.peaked && seconds >= WARMUP_SECONDS_MIN && seconds <= WARMUP_SECONDS_MAX) {
+    if (warmup_from_cold && tracker.peaked && !warmup_without_water && seconds >= WARMUP_SECONDS_MIN &&
+        seconds <= WARMUP_SECONDS_MAX) {
       warmup_seconds = seconds;
       save();
     }
@@ -493,6 +512,7 @@ timer_screen_t timer_update(ui_model_t *m, uint32_t inactive_ms) {
     return TIMER_SHOT_DONE;
   }
   if (off) return TIMER_OFF;
+  if (current_status == UI_STATUS_NO_WATER) return TIMER_NO_WATER;
   if (warming_up && data_valid) return TIMER_WARMUP;
   if (current_status == UI_STATUS_PREPARING) return TIMER_PREPARING;
   if (screensaver) return TIMER_SCREENSAVER;
@@ -510,6 +530,7 @@ void timer_status_json(char *json, size_t size) {
   const char *text = s == UI_STATUS_READY         ? "READY"
                      : s == UI_STATUS_FLUSH_FIRST ? "FLUSH FIRST"
                      : s == UI_STATUS_PREPARING   ? "PREPARING"
+                     : s == UI_STATUS_NO_WATER    ? "NO WATER"
                      : s == UI_STATUS_HEATING     ? "HEATING"
                      : s == UI_STATUS_COOLING     ? "COOLING"
                                                   : "NO DATA";

@@ -94,10 +94,11 @@ here.
 Out of the brew range, after a shot or steaming, the screen shows only the temperature
 on its way back (**Settling**: orange above the range, blue below it). After the flush
 that [FLUSH FIRST](#how-it-works) asks for, the same screen shows **Preparing** until
-coffee and steam are both ready, with the steam on the line below the coffee temperature.
+coffee and steam are both ready, with the steam on the line below the coffee temperature;
+and **Refill water** when the machine has stopped heating because its tank ran dry.
 After 15 minutes without the pump or a
-tap, the screensaver dims the display (never during the warm-up, and only 15 minutes after
-it ends, so READY shows first); after 10 minutes without data from the machine,
+tap, the screensaver dims the display (never during the warm-up or while the tank needs a
+refill, and only 15 minutes after either ends, so READY shows first); after 10 minutes without data from the machine,
 it goes dark, and it comes back on its own when the machine does. The BOOT button on the
 side steps the brightness through 100, 60 and 30 %.
 
@@ -171,6 +172,7 @@ itself: the Mara X V2 sends inverted, the V1 doesn't.
 | **READY** | in the brew range (93–94 °C by default) and no longer rising when it got there |
 | **FLUSH FIRST** | what would be READY, but steam is below the steam minimum and the pump hasn't run in the last 3 minutes; off by default |
 | **PREPARING** | after the flush FLUSH FIRST asked for, until coffee and steam are both ready (at most 3 minutes) |
+| **REFILL WATER** | the heater stays off for 20 s while steam is 5 °C or more below its target (not while the pump runs): the machine stops heating when its tank runs dry. Ends as soon as the heater comes on again or steam is back near its target; then the screensaver waits 15 minutes (`NO WATER` on the web page) |
 | **NO DATA** | no valid line from the machine |
 
 A short flush before the first shot heats the steam boiler, which makes the first and
@@ -484,7 +486,7 @@ Reading, no password needed:
 
 | Endpoint | Returns |
 |---|---|
-| `GET /api/status` | status (`READY`, `FLUSH FIRST`, `PREPARING`, `HEATING`, `COOLING` for settling, or `NO DATA`), temperatures, heater, mode, pump and brew time, last shot, shot counts, warm-up progress, brew range and steam minimum (`steamTempMin`, `0` = off) |
+| `GET /api/status` | status (`READY`, `FLUSH FIRST`, `PREPARING`, `HEATING`, `COOLING` for settling, `NO WATER`, or `NO DATA`), temperatures, heater, mode, pump and brew time, last shot, shot counts, warm-up progress, brew range and steam minimum (`steamTempMin`, `0` = off) |
 | `GET /api/history` | coffee and steam temperature every 10 s for the last hour (oldest first, `0` = no data) and the recent shots |
 | `GET /api/settings` | the widget shown and the one set (`auto` until one is), the widgets, the time zone and its default, the local time (`null` until known) |
 | `GET /api/beans` | the bags and their recipes, the picked one, the source (`local` or `open-beans`), and for `local` the limits |
@@ -570,6 +572,7 @@ g++ -std=c++17 -I timer-p4/src test/local_beans_test.cpp timer-p4/src/local_bean
 g++ -std=c++17 -I timer-p4/src test/posix_tz_test.cpp timer-p4/src/posix_tz.c -o /tmp/posix_tz_test && /tmp/posix_tz_test
 g++ -std=c++17 -I timer-p4/src test/day_count_test.cpp -o /tmp/day_count_test && /tmp/day_count_test
 g++ -std=c++17 -I timer-p4/src test/brew_status_test.cpp -o /tmp/brew_status_test && /tmp/brew_status_test
+g++ -std=c++17 -I timer-p4/src test/water_test.cpp -o /tmp/water_test && /tmp/water_test
 ```
 
 They cover the serial-line parser, the end of the warm-up against recorded warm-ups, the
@@ -589,7 +592,8 @@ timer-p4/        the firmware (ESP-IDF), see timer-p4/README.md
                  warmup.h (end of the warm-up), shot_rules.* (target zone, grind
                  suggestion), local_beans.* (the beans stored on the display),
                  posix_tz.* (the time zone check), day_count.h (when today's
-                 count starts again), brew_status.h (READY or not)
+                 count starts again), brew_status.h (READY or not), water.h
+                 (the empty tank)
   src/ui/        the screens and Ready's widgets, plain C on LVGL 9, shared by the
                  firmware and sim/
   secrets.h.example
