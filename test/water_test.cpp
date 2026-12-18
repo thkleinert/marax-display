@@ -27,10 +27,11 @@ static bool replay(water::Watch &w, Reading r, int seconds, unsigned long &t) {
 int main() {
   unsigned long t = 1000;
   {
-    // recorded 2026-12-13: idle, steam around its target, the heater cycling
+    // recorded 2026-12-13: idle, steam around its target, the heater cycling; the heater off
+    // with steam 3 under the target for 3 s at most, never 4 or more
     water::Watch w;
     expect("idle at the target, heater off", replay(w, {113, 112, false}, 60, t), false);
-    expect("2 degrees under the target, heater off", replay(w, {110, 112, false}, 60, t), false);
+    expect("4 under the target, heater off, a minute", replay(w, {122, 126, false}, 60, t), false);
   }
   {
     // after a flush the target jumped to 136 and the heater came on at once
@@ -40,18 +41,18 @@ int main() {
   {
     // switched on cold with the tank empty: the heater never comes on
     water::Watch w;
-    expect("cold, heater off, 14 s", replay(w, {25, 124, false}, 14, t), false);
-    expect("cold, heater off, 16 s", replay(w, {25, 124, false}, 2, t), true);
+    expect("cold, heater off, 19 s", replay(w, {25, 124, false}, 19, t), false);
+    expect("cold, heater off, 21 s", replay(w, {25, 124, false}, 2, t), true);
     expect("still empty a minute later", replay(w, {25, 124, false}, 60, t), true);
     expect("tank refilled: the heater comes on", replay(w, {25, 124, true}, 1, t), false);
   }
   {
     // the tank runs dry while warm: steam falls under its target, the heater stays off
     water::Watch w;
-    expect("warm, 3 under the target, heater off, 10 s", replay(w, {121, 124, false}, 10, t), false);
-    expect("warm, 3 under the target, heater off, 20 s", replay(w, {120, 124, false}, 10, t), true);
-    expect("a heater pause doesn't count: on for a second", replay(w, {120, 124, true}, 1, t), false);
-    expect("then off again for 10 s", replay(w, {120, 124, false}, 10, t), false);
+    expect("warm, 5 under the target, heater off, 15 s", replay(w, {119, 124, false}, 15, t), false);
+    expect("warm, 6 under the target, heater off, 25 s", replay(w, {118, 124, false}, 10, t), true);
+    expect("a heater pause doesn't count: on for a second", replay(w, {118, 124, true}, 1, t), false);
+    expect("then off again for 15 s", replay(w, {118, 124, false}, 15, t), false);
   }
   {
     // the first lines after switching on may carry no target yet

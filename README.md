@@ -97,8 +97,8 @@ that [FLUSH FIRST](#how-it-works) asks for, the same screen shows **Preparing** 
 coffee and steam are both ready, with the steam on the line below the coffee temperature;
 and **Refill water** when the machine has stopped heating because its tank ran dry.
 After 15 minutes without the pump or a
-tap, the screensaver dims the display (never during the warm-up, and only 15 minutes after
-it ends, so READY shows first); after 10 minutes without data from the machine,
+tap, the screensaver dims the display (never during the warm-up or while the tank needs a
+refill, and only 15 minutes after either ends, so READY shows first); after 10 minutes without data from the machine,
 it goes dark, and it comes back on its own when the machine does. The BOOT button on the
 side steps the brightness through 100, 60 and 30 %.
 
@@ -172,7 +172,7 @@ itself: the Mara X V2 sends inverted, the V1 doesn't.
 | **READY** | in the brew range (93–94 °C by default) and no longer rising when it got there |
 | **FLUSH FIRST** | what would be READY, but steam is below the steam minimum and the pump hasn't run in the last 3 minutes; off by default |
 | **PREPARING** | after the flush FLUSH FIRST asked for, until coffee and steam are both ready (at most 3 minutes) |
-| **REFILL WATER** | the heater stays off for 15 s while steam is 3 °C or more below its target: the machine stops heating when its tank runs dry. Ends as soon as the heater comes on again (`NO WATER` on the web page) |
+| **REFILL WATER** | the heater stays off for 20 s while steam is 5 °C or more below its target (not while the pump runs): the machine stops heating when its tank runs dry. Ends as soon as the heater comes on again or steam is back near its target; then READY shows for 15 minutes before the screensaver (`NO WATER` on the web page) |
 | **NO DATA** | no valid line from the machine |
 
 A short flush before the first shot heats the steam boiler, which makes the first and

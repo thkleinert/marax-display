@@ -6,14 +6,17 @@
 
 namespace water {
 
-// °C steam must be below its target, and for how long with the heater off
-const int STEAM_GAP = 3;
-const unsigned long EMPTY_AFTER_MS = 15000;
+// °C steam must be below its target, and for how long with the heater off. Recorded
+// 2026-12-13 with a full tank: the heater off with steam 3 °C under its target for 3 s at
+// most (the target jumping between 112 and 126 in coffee mode), never 4 °C or more.
+const int STEAM_GAP = 5;
+const unsigned long EMPTY_AFTER_MS = 20000;
 
 class Watch {
 public:
   // One reading of the machine. Returns true while the tank looks empty; the heater coming
-  // on, or steam back near its target, ends it at once.
+  // on, or steam back near its target, ends it at once. Not while the pump runs (reset()
+  // instead): a boiler refill may hold the heater off.
   bool update(int steam, int steam_target, bool heating, unsigned long now_ms) {
     bool wanting = steam_target > 0 && steam <= steam_target - STEAM_GAP;
     if (heating || !wanting) {
@@ -26,7 +29,7 @@ public:
     return empty_;
   }
 
-  // no data from the machine: forget, so it starts over when the machine comes back
+  // no data from the machine, or the pump running: forget, so it starts over afterwards
   void reset() {
     since_ = 0;
     empty_ = false;

@@ -102,7 +102,7 @@ struct StoredShot { // as in flash, oldest first
 
 // A running warm-up survives a restart of the display (an update, a crash), not a power cut.
 struct RtcWarmup {
-  uint32_t magic, warming_up, from_cold, peaked, elapsed_ms, checksum;
+  uint32_t magic, warming_up, from_cold, peaked, elapsed_ms, without_water, checksum;
 };
 static RTC_NOINIT_ATTR RtcWarmup rtc;
 static const uint32_t RTC_MAGIC = 0x4D525857; // "MRXW"
@@ -120,7 +120,7 @@ static uint32_t rtc_checksum(const RtcWarmup &r) {
 
 static void save_rtc(void) {
   rtc = {RTC_MAGIC, warming_up, warmup_from_cold, tracker.peaked,
-         warming_up ? (uint32_t)(now_ms() - warmup_start_ms) : 0, 0};
+         warming_up ? (uint32_t)(now_ms() - warmup_start_ms) : 0, warmup_without_water, 0};
   rtc.checksum = rtc_checksum(rtc);
 }
 
@@ -269,6 +269,7 @@ static void restore_warmup(void) {
     warmup_from_cold = rtc.from_cold;
     tracker.reset();
     tracker.peaked = rtc.peaked;
+    warmup_without_water = rtc.without_water;
     warmup_start_ms = now_ms() - rtc.elapsed_ms;
     start_warmup_samples(now_ms()); // the curve before the restart is lost, it fills from now
     ESP_LOGI(TAG, "restarted during the warm-up, resuming it");
@@ -286,11 +287,16 @@ static void read_machine(int64_t now) {
   machine_reading(machine, readings, at_us);
   if (at_us >= 0) last_valid_ms = at_us / 1000;
   data_valid = last_valid_ms >= 0 && now - last_valid_ms < MACHINE_TIMEOUT;
-  if (!data_valid) {
+  bool was_empty = water_watch.empty();
+  if (!data_valid || machine_pump_running()) {
     water_watch.reset();
   } else if (water_watch.update(machine.steamTemp, machine.targetSteamTemp, machine.heating, (unsigned long)now) &&
              warming_up) {
     warmup_without_water = true;
+  }
+  if (was_empty && !water_watch.empty() && data_valid) {
+    last_activity_ms = now; // refilled: READY for a while, not straight back to the screensaver
+    screensaver_timeout = SCREENSAVER_TIMEOUT;
   }
 }
 

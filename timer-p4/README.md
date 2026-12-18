@@ -101,7 +101,7 @@ and the pin map from a [schematic-traced reference](https://github.com/alexex199
 - [x] An optional steam minimum, set on the web page: FLUSH FIRST instead of READY until
       steam reaches it, and after the flush PREPARING until coffee and steam are both ready
       (run on the machine)
-- [x] REFILL WATER when the heater stays off while steam is well below its target
+- [x] REFILL WATER when the heater stays off for 20 s while steam is 5 °C or more below its target
       (tested on a PC; how the machine reports an empty tank not yet seen on the machine)
 
 ## Layout
