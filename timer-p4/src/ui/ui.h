@@ -159,13 +159,6 @@ void ui_show_ready(const ui_model_t *model);
 /** Warm-up after switching on: countdown, temperature curve, progress. */
 void ui_show_warmup(const ui_model_t *model);
 
-/**
- * Coffee temperature out of the brew range: nothing but the temperature and what it's doing.
- * Also PREPARING, in the range or not: the coffee the same way, steam on the line below; and
- * NO WATER, with the refill on that line.
- */
-void ui_show_out_of_range(const ui_model_t *model);
-
 /** Pump running: shot time against the recipe's target zone. */
 void ui_show_brewing(const ui_model_t *model);
 

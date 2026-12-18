@@ -87,15 +87,17 @@ the camera's live picture: hold the bag's label up to the screen and take a phot
 here.
 
 <p align="center">
-  <img src="docs/display/settling.png" width="440" alt="Settling: coffee 98 °C in orange, above the brew range" />&nbsp;
+  <img src="docs/display/settling.png" width="440" alt="Settling: coffee 98 °C in orange, above the brew range, on the coffee card next to the bean" />&nbsp;
   <img src="docs/display/screensaver.png" width="440" alt="Screensaver: a glowing coffee bean, the clock, the last shot and today's count" />
 </p>
 
-Out of the brew range, after a shot or steaming, the screen shows only the temperature
-on its way back (**Settling**: orange above the range, blue below it). After the flush
-that [FLUSH FIRST](#how-it-works) asks for, the same screen shows **Preparing** until
-coffee and steam are both ready, with the steam on the line below the coffee temperature;
-and **Refill water** when the machine has stopped heating because its tank ran dry.
+While something holds the next shot back, the coffee card on Ready shows only the
+temperature, large, and what it's doing, and the bean and its recipes stay on the right:
+**Settling** after a shot or steaming (orange above the brew range, blue below it),
+**Preparing** after the flush that [FLUSH FIRST](#how-it-works) asks for, until coffee
+and steam are both ready, with the steam on the line below the coffee temperature, and
+**Refill water** when the machine has stopped heating because its tank ran dry. Once
+READY, the card has its tiles back.
 After 15 minutes without the pump or a
 tap, the screensaver dims the display (never during the warm-up or while the tank needs a
 refill, and only 15 minutes after either ends, so READY shows first); after 10 minutes without data from the machine,

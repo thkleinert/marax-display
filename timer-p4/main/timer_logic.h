@@ -18,9 +18,6 @@ extern "C" {
 typedef enum {
   TIMER_READY,
   TIMER_WARMUP,
-  TIMER_OUT_OF_RANGE,
-  TIMER_PREPARING, // after the flush FLUSH FIRST asked for, until coffee and steam are ready: out of range's screen
-  TIMER_NO_WATER,  // the machine stopped heating, the tank looks empty: out of range's screen
   TIMER_BREWING,
   TIMER_SHOT_DONE,
   TIMER_SCREENSAVER,

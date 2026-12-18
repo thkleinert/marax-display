@@ -47,7 +47,6 @@ void ui_flex(lv_obj_t *obj, lv_flex_flow_t flow, lv_flex_align_t main, lv_flex_a
 void ui_init(void) {
   ui_ready_create();
   ui_warmup_create();
-  ui_out_of_range_create();
   ui_brewing_create();
   ui_shot_done_create();
   ui_picker_create();
