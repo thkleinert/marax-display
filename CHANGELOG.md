@@ -7,7 +7,7 @@ notes are on [GitHub](https://github.com/thkleinert/marax-display/releases).
 ## Unreleased
 
 ### Added
-- REFILL WATER: when the heater stays off for 20 s while steam is 5 °C or more below its
+- REFILL WATER: when the heater stays off for 20 s while steam is 1 °C or more below its
   target (not while the pump runs), the display asks for water (`NO WATER` in the API).
   After the refill it goes back to its usual screens and the screensaver waits 15
   minutes. A warm-up without water isn't used to learn the warm-up time.

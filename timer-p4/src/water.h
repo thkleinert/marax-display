@@ -1,15 +1,16 @@
 // Whether the water tank looks empty. The Mara X stops heating when the float in its tank
-// reports low water, so the sign is the heater staying off while the steam boiler is well
-// below its target: normally the heater comes on within a second of that. Plain C++, no
+// reports low water, so the sign is the heater staying off while the steam boiler is below
+// its target: normally the heater comes on within seconds of that. Plain C++, no
 // ESP-IDF, so it can be tested on a computer, see test/water_test.cpp.
 #pragma once
 
 namespace water {
 
 // °C steam must be below its target, and for how long with the heater off. Recorded
-// 2026-12-13 with a full tank: the heater off with steam 3 °C under its target for 3 s at
-// most (the target jumping between 112 and 126 in coffee mode), never 4 °C or more.
-const int STEAM_GAP = 5;
+// 2026-12-13 with a full tank, 15 minutes at rest and after a flush: the heater off with
+// steam 1 °C or more under its target for 7 s at most. With the tank pulled on 2026-12-19,
+// at rest: 2 °C under from the start, falling about 1 °C a minute, the heater never on.
+const int STEAM_GAP = 1;
 const unsigned long EMPTY_AFTER_MS = 20000;
 
 class Watch {
