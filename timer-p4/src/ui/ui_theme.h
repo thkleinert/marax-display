@@ -21,7 +21,7 @@ extern "C" {
 #define UI_COLOR_MUTED 0xA39B91
 
 // machine states: blue and orange differ in lightness too, not just in hue
-#define UI_COLOR_READY 0x16A34A
+#define UI_COLOR_READY 0x4ADE80
 #define UI_COLOR_HEAT 0xFBBF24
 #define UI_COLOR_COOL 0x60A5FA
 #define UI_COLOR_ALERT 0xF87171 // something to do at the machine: the water tank

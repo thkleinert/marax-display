@@ -10,7 +10,6 @@ notes are on [GitHub](https://github.com/thkleinert/marax-display/releases).
 - REFILL WATER takes the whole screen again, with nothing but what to do.
 - While settling or preparing, the coffee card is tinted like the status, so it differs
   from READY at a glance.
-- A slightly darker green for READY and the brew range.
 
 ## [2.1.0] - 2026-12-19
 
