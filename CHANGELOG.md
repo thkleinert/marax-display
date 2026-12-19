@@ -6,6 +6,8 @@ notes are on [GitHub](https://github.com/thkleinert/marax-display/releases).
 
 ## Unreleased
 
+## [2.1.1] - 2026-12-19
+
 ### Changed
 - REFILL WATER takes the whole screen again, with nothing but what to do.
 - While settling or preparing, the coffee card is tinted like the status, so it differs
@@ -68,6 +70,7 @@ The first version: a shot timer for the Lelit Mara X on an ESP8266 (NodeMCU) wit
 - Tells when the machine is ready, and counts down the warm-up
 - A small web page with the same data
 
+[2.1.1]: https://github.com/thkleinert/marax-display/releases/tag/v2.1.1
 [2.1.0]: https://github.com/thkleinert/marax-display/releases/tag/v2.1.0
 [2.0.0]: https://github.com/thkleinert/marax-display/releases/tag/v2.0.0
 [1.0.0]: https://github.com/thkleinert/marax-display/releases/tag/v1.0.0
