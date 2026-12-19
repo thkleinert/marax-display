@@ -21,7 +21,7 @@ static struct {
   ui_topbar_t bar;
   ui_scale_t scale;
   lv_obj_t *temp;
-  lv_obj_t *top, *tiles;                  // the coffee card while ready
+  lv_obj_t *card, *top, *tiles;                  // the coffee card while ready
   lv_obj_t *waiting, *big, *hint_icon, *hint; // ...and while something holds the shot back, see waiting()
   lv_obj_t *steam, *last_shot, *today, *zone;
   lv_obj_t *slot, *corner; // the widget's, see ui_widget.h
@@ -69,7 +69,9 @@ static void coffee_gesture(lv_event_t *e) {
 }
 
 static void create_coffee_card(lv_obj_t *parent) {
-  lv_obj_t *card = ui_card(parent, UI_COLOR_CARD, 20, 0);
+  lv_obj_t *card = r.card = ui_card(parent, UI_COLOR_CARD, 20, 0);
+  lv_obj_set_style_border_width(card, 2, 0);
+  lv_obj_set_style_border_color(card, lv_color_hex(UI_COLOR_CARD), 0);
   lv_obj_set_style_pad_hor(card, 26, 0);
   lv_obj_set_style_pad_ver(card, 22, 0);
   lv_obj_set_height(card, LV_PCT(100));
@@ -162,28 +164,26 @@ static void update_status(const ui_model_t *m) {
 }
 
 /**
- * Settling, preparing, heating or no water: something holds the next shot back, so the coffee
- * card shows only the temperature, large, and what it's doing, and the widget stays usable.
+ * Settling, preparing or heating: something holds the next shot back, so the coffee card,
+ * tinted like the pill, shows only the temperature, large, and what it's doing, and the
+ * widget stays usable. REFILL WATER has the whole screen (ui_no_water.c).
  * After a shot the coffee temperature first rises, then falls and may dip below the range
  * before it finds back, so settling has waves, not an arrow. Back at READY the card has its
  * caption and tiles again, and that change says a shot can go.
  */
 static bool waiting(const ui_model_t *m) {
-  return m->status == UI_STATUS_COOLING || m->status == UI_STATUS_PREPARING || m->status == UI_STATUS_HEATING ||
-         m->status == UI_STATUS_NO_WATER;
+  return m->status == UI_STATUS_COOLING || m->status == UI_STATUS_PREPARING || m->status == UI_STATUS_HEATING;
 }
 
 // PREPARING: amber like FLUSH FIRST, each of coffee and steam green once it's there
-static void update_waiting(const ui_model_t *m) {
+static uint32_t update_waiting(const ui_model_t *m) {
   bool settling = m->status == UI_STATUS_COOLING, preparing = m->status == UI_STATUS_PREPARING;
-  bool no_water = m->status == UI_STATUS_NO_WATER;
   bool coffee_there = m->hx_temp >= m->brew_min && m->hx_temp <= m->brew_max;
   bool steam_there = m->steam_temp >= m->steam_min;
   // settling in the range because steam is still below its minimum (after a shot or a refill)
   bool steam_missing = settling && m->steam_min > 0 && !steam_there;
   uint32_t color = settling    ? ui_settling_color(m)
                    : preparing ? (coffee_there ? UI_COLOR_READY : UI_COLOR_HEAT)
-                   : no_water  ? UI_COLOR_TEXT
                                : UI_COLOR_HEAT;
   lv_label_set_text_fmt(r.big, "%d", m->hx_temp);
   lv_obj_set_style_text_color(r.big, lv_color_hex(color), 0);
@@ -192,18 +192,23 @@ static void update_waiting(const ui_model_t *m) {
     lv_label_set_text_fmt(r.hint, "Steam %d \xC2\xB0" "C, ready", m->steam_temp);
   } else if (preparing || steam_missing) {
     lv_label_set_text_fmt(r.hint, "Steam %d \xC2\xB0" "C, heating to %d \xC2\xB0" "C", m->steam_temp, m->steam_min);
-  } else if (no_water) {
-    lv_label_set_text(r.hint, "Water tank empty:\nthe machine stopped heating");
   } else {
     lv_label_set_text(r.hint, settling ? "Steadying for the next shot" : "Heating up to the brew range");
   }
-  uint32_t hint_color = no_water        ? UI_COLOR_ALERT
-                        : steam_missing ? UI_COLOR_HEAT
-                        : !preparing    ? UI_COLOR_MUTED
+  uint32_t hint_color = steam_missing ? UI_COLOR_HEAT
+                        : !preparing  ? UI_COLOR_MUTED
                         : steam_there ? UI_COLOR_READY
                                       : UI_COLOR_HEAT;
   lv_obj_set_style_text_color(r.hint, lv_color_hex(hint_color), 0);
   ui_scale_update(&r.scale, m, color);
+  // the card tinted like the pill: not now, at a glance
+  return settling ? ui_settling_color(m) : UI_COLOR_HEAT;
+}
+
+static void tint_card(bool on, uint32_t color) {
+  lv_color_t card = lv_color_hex(UI_COLOR_CARD), tint = lv_color_hex(color);
+  lv_obj_set_style_bg_color(r.card, on ? lv_color_mix(tint, card, 26) : card, 0);
+  lv_obj_set_style_border_color(r.card, on ? lv_color_mix(tint, card, 90) : card, 0);
 }
 
 static void update_coffee(const ui_model_t *m) {
@@ -214,9 +219,10 @@ static void update_coffee(const ui_model_t *m) {
   // the widget's corner would sit over the large temperature on a card of the whole width
   ui_hide(r.corner, wait || !lv_obj_is_hidden(r.slot));
   if (wait) {
-    update_waiting(m);
+    tint_card(true, update_waiting(m));
     return;
   }
+  tint_card(false, 0);
   bool valid = m->status != UI_STATUS_NO_DATA;
   if (valid) {
     lv_label_set_text_fmt(r.temp, "%d", m->hx_temp);

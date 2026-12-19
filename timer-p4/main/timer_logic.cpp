@@ -512,9 +512,9 @@ timer_screen_t timer_update(ui_model_t *m, uint32_t inactive_ms) {
     return TIMER_SHOT_DONE;
   }
   if (off) return TIMER_OFF;
-  if (current_status == UI_STATUS_NO_WATER) return TIMER_READY; // never the screensaver
+  if (current_status == UI_STATUS_NO_WATER) return TIMER_NO_WATER;
   if (warming_up && data_valid) return TIMER_WARMUP;
-  if (current_status == UI_STATUS_PREPARING) return TIMER_READY; // nor here
+  if (current_status == UI_STATUS_PREPARING) return TIMER_READY; // never the screensaver
   if (screensaver) return TIMER_SCREENSAVER;
   return TIMER_READY;
 }

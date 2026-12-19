@@ -159,6 +159,9 @@ void ui_show_ready(const ui_model_t *model);
 /** Warm-up after switching on: countdown, temperature curve, progress. */
 void ui_show_warmup(const ui_model_t *model);
 
+/** REFILL WATER: the machine stopped heating for want of water, the whole screen. */
+void ui_show_no_water(const ui_model_t *model);
+
 /** Pump running: shot time against the recipe's target zone. */
 void ui_show_brewing(const ui_model_t *model);
 
