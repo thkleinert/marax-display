@@ -6,6 +6,8 @@ notes are on [GitHub](https://github.com/thkleinert/marax-display/releases).
 
 ## Unreleased
 
+## [2.1.0] - 2026-12-19
+
 ### Added
 - REFILL WATER: when the heater stays off for 20 s while steam is 1 °C or more below its
   target (not while the pump runs), the display asks for water (`NO WATER` in the API).
@@ -61,5 +63,6 @@ The first version: a shot timer for the Lelit Mara X on an ESP8266 (NodeMCU) wit
 - Tells when the machine is ready, and counts down the warm-up
 - A small web page with the same data
 
+[2.1.0]: https://github.com/thkleinert/marax-display/releases/tag/v2.1.0
 [2.0.0]: https://github.com/thkleinert/marax-display/releases/tag/v2.0.0
 [1.0.0]: https://github.com/thkleinert/marax-display/releases/tag/v1.0.0
