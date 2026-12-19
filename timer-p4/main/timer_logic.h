@@ -18,6 +18,7 @@ extern "C" {
 typedef enum {
   TIMER_READY,
   TIMER_WARMUP,
+  TIMER_NO_WATER, // the machine stopped heating, the tank looks empty: the whole screen
   TIMER_BREWING,
   TIMER_SHOT_DONE,
   TIMER_SCREENSAVER,

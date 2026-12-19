@@ -127,7 +127,8 @@ src/ui/            the screens, plain C on LVGL 9, shared by the firmware and si
   ui_format.*      number, time and date formatting (tested on a PC: test/ui_format_test.cpp)
   ui_parts.*       top bar, temperature scale and screen shared by several screens
   ui_ready.c       Ready: temperature, steam, the last shot, and a widget's slot; while
-                   settling, preparing, heating or out of water, the temperature large
+                   settling, preparing or heating, the temperature large on a tinted card
+  ui_no_water.c    REFILL WATER, the whole screen
   ui_widget.*      the widgets Ready can show (see Widgets)
   ui_widget_bean.c   the bean and its recipes, a tap opens the picker
   ui_widget_shots.c  today's shots, the recent ones, the last and the average

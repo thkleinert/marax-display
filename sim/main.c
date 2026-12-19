@@ -508,7 +508,7 @@ int main(int argc, char **argv) {
   m.hx_temp = 91;
   m.steam_temp = 117;
   m.heating = false;
-  ui_show_ready(&m);
+  ui_show_no_water(&m);
   render();
   failed |= write_png(out, "no-water");
 

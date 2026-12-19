@@ -91,14 +91,15 @@ here.
   <img src="docs/display/screensaver.png" width="440" alt="Screensaver: a glowing coffee bean, the clock, the last shot and today's count" />
 </p>
 
-While something holds the next shot back, the coffee card on Ready shows only the
-temperature, large, and what it's doing, and the bean and its recipes stay on the right:
-**Settling** after a shot or steaming (orange above the brew range, blue below it,
-plain within it, and the steam on the line below while settling waits for it),
-**Preparing** after the flush that [FLUSH FIRST](#how-it-works) asks for, until coffee
-and steam are both ready, with the steam on the line below the coffee temperature, and
-**Refill water** when the machine has stopped heating because its tank ran dry. Once
-READY, the card has its tiles back.
+While something holds the next shot back, the coffee card on Ready is tinted like the
+status and shows only the temperature, large, and what it's doing; the bean and its
+recipes stay on the right: **Settling** after a shot or steaming (orange above the brew
+range, blue below it, plain within it, and the steam on the line below while settling
+waits for it), and **Preparing** after the flush that [FLUSH FIRST](#how-it-works) asks
+for, until coffee and steam are both ready, with the steam on the line below the coffee
+temperature. Once READY, the card is plain again and has its tiles back. **Refill
+water**, when the machine has stopped heating because its tank ran dry, takes the whole
+screen until the tank is back.
 After 15 minutes without the pump or a
 tap, the screensaver dims the display (never during the warm-up or while the tank needs a
 refill, and only 15 minutes after either ends, so READY shows first); after 10 minutes without data from the machine,
@@ -197,6 +198,10 @@ those 3 minutes, not FLUSH FIRST, with the steam on the line below the coffee te
 <p align="center">
   <img src="docs/display/ready-flush.png" width="440" alt="Flush first: coffee 93 °C in the brew range, steam 112 °C in amber, below the 120 °C steam minimum" />&nbsp;
   <img src="docs/display/preparing-steam.png" width="440" alt="Preparing after the flush: coffee 93 °C in green in the brew range, below it steam 118 °C, heating to 120 °C, in amber" />
+</p>
+
+<p align="center">
+  <img src="docs/display/no-water.png" width="440" alt="Refill water: the whole screen asks to refill the water tank, the machine stopped heating" />
 </p>
 
 After switching on, the heat exchanger overshoots before it settles. The warm-up ends
@@ -562,7 +567,7 @@ pictures in this README are its output, put into a drawing of the display by
 ```bash
 python3 tools/bezel.py sim/out docs/display ready-photo shot-slow brewing warmup \
   picker-photos editor-changed settling screensaver scan-preview scan-result \
-  ready-local ready-no-beans ready-shots ready-clock ready-flush preparing-steam
+  ready-local ready-no-beans ready-shots ready-clock ready-flush preparing-steam no-water
 ```
 
 The logic without hardware is tested with plain g++, from the repository root:

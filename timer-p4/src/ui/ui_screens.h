@@ -9,6 +9,7 @@ extern "C" {
 #endif
 
 void ui_ready_create(void);
+void ui_no_water_create(void);
 void ui_warmup_create(void);
 void ui_brewing_create(void);
 void ui_shot_done_create(void);
